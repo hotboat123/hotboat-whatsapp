@@ -527,6 +527,41 @@ def _costos_marcados_categorias_por_mes(d_from: date, d_to: date) -> Dict[str, L
     return out
 
 
+def _costos_marcados_excluido_total(d_from: date, d_to: date) -> int:
+    """Suma, dentro del mismo universo de movimientos que
+    _costos_marcados_por_dia (marcado incluir_en_remuneraciones por
+    categoría), cuánto se restó por ítems de boleta marcados como
+    no-considerados — el monto efectivamente descontado, acotado a nunca
+    exceder el cargo del movimiento (mismo LEAST/GREATEST que el cálculo
+    real, para que esta cifra más el total ya neto sumen el bruto)."""
+    sql = f"""
+        SELECT COALESCE(SUM(LEAST(fm.cargos, COALESCE(excl.excluido, 0))), 0)
+        FROM finanzas_movimientos fm
+        JOIN finanzas_categoria_flags f
+          ON fm.categoria_1 = f.categoria_1 AND fm.categoria_2 = f.categoria_2
+        LEFT JOIN LATERAL (
+            SELECT g.id
+            FROM gastos g
+            WHERE g.fecha = fm.fecha AND ABS(g.monto - fm.cargos) <= {COSTOS_BOLETA_TOLERANCIA_MONTO}
+            ORDER BY ABS(g.monto - fm.cargos), g.id
+            LIMIT 1
+        ) gm ON TRUE
+        LEFT JOIN (
+            SELECT gasto_id, SUM(monto) AS excluido
+            FROM gastos_items
+            WHERE incluir_en_remuneraciones = FALSE
+            GROUP BY gasto_id
+        ) excl ON excl.gasto_id = gm.id
+        WHERE fm.fecha BETWEEN %s AND %s
+          AND fm.cargos IS NOT NULL AND fm.cargos > 0
+          AND f.incluir_en_remuneraciones = TRUE
+    """
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, (d_from, d_to))
+            return int(cur.fetchone()[0] or 0)
+
+
 def _costos_manuales_por_mes(d_from: date, d_to: date) -> Dict[str, int]:
     sql = """
         SELECT to_char(mes, 'YYYY-MM'), COALESCE(SUM(monto), 0)
@@ -744,7 +779,60 @@ async def get_costos_marcados_desglose(
         ({"categoria_1": k[0], "categoria_2": k[1], "monto": v} for k, v in totales_cat.items()),
         key=lambda r: -r["monto"],
     )
-    return {"ok": True, "categorias": categorias, "total": sum(c["monto"] for c in categorias)}
+    total_excluido = _costos_marcados_excluido_total(d_from, d_to)
+    return {
+        "ok": True, "categorias": categorias,
+        "total": sum(c["monto"] for c in categorias),
+        "total_excluido": total_excluido,
+    }
+
+
+@remuneraciones_router.get("/api/admin/remuneraciones/costos-descontados")
+async def get_costos_descontados(
+    date_from: str = Query(...),
+    date_to: str = Query(...),
+    x_admin_key: str = Header(""),
+):
+    """Detalle ítem por ítem de lo que se marcó "no considerar" en alguna
+    boleta y por eso se restó de Costos Variables (ver
+    _costos_marcados_excluido_total) — para el drill-down de "Costos
+    descontados" debajo del Total costos en el panel admin."""
+    _check_auth(x_admin_key)
+    try:
+        d_from = date.fromisoformat(date_from)
+        d_to = date.fromisoformat(date_to)
+    except ValueError:
+        raise HTTPException(400, "Invalid date format, use YYYY-MM-DD")
+    sql = f"""
+        SELECT fm.fecha, fm.categoria_1, fm.categoria_2, gi.descripcion, gi.monto
+        FROM finanzas_movimientos fm
+        JOIN finanzas_categoria_flags f
+          ON fm.categoria_1 = f.categoria_1 AND fm.categoria_2 = f.categoria_2
+        JOIN LATERAL (
+            SELECT g.id
+            FROM gastos g
+            WHERE g.fecha = fm.fecha AND ABS(g.monto - fm.cargos) <= {COSTOS_BOLETA_TOLERANCIA_MONTO}
+            ORDER BY ABS(g.monto - fm.cargos), g.id
+            LIMIT 1
+        ) gm ON TRUE
+        JOIN gastos_items gi ON gi.gasto_id = gm.id AND gi.incluir_en_remuneraciones = FALSE
+        WHERE fm.fecha BETWEEN %s AND %s
+          AND fm.cargos IS NOT NULL AND fm.cargos > 0
+          AND f.incluir_en_remuneraciones = TRUE
+        ORDER BY fm.fecha, gi.id
+    """
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(sql, (d_from, d_to))
+            rows = cur.fetchall()
+    detalle = [
+        {
+            "fecha": str(r[0]), "categoria_1": r[1], "categoria_2": r[2],
+            "descripcion": r[3] or "", "monto": int(r[4] or 0),
+        }
+        for r in rows
+    ]
+    return {"ok": True, "detalle": detalle, "total": sum(d["monto"] for d in detalle)}
 
 
 @remuneraciones_router.get("/api/admin/remuneraciones/costos-marcados-movimientos")

@@ -5740,6 +5740,64 @@ function renderRemCostosDesglose(data, totales){
           <td style="padding:.3rem .5rem;font-weight:700;color:var(--gold)" colspan="2">Total costos</td>
           <td style="padding:.3rem .5rem;text-align:right;font-weight:700;color:var(--gold)">${fmtMoney(costosTotales)}</td>
         </tr>
+        <tr style="border-top:1px solid var(--border);cursor:pointer" onclick="toggleRemDescontados(this)" title="Ver detalle de lo excluido">
+          <td style="padding:.3rem .5rem;color:var(--muted)" colspan="2">▶ 🚫 Costos descontados (ítems excluidos de boletas)</td>
+          <td style="padding:.3rem .5rem;text-align:right;color:var(--muted)">${fmtMoney(data.total_excluido||0)}</td>
+        </tr>
+        <tr id="rem-descontados-detail" style="display:none">
+          <td colspan="3" style="padding:0"></td>
+        </tr>
+      </tbody>
+    </table>`;
+}
+
+async function toggleRemDescontados(tr){
+  const detailTr = document.getElementById('rem-descontados-detail');
+  if(!detailTr) return;
+  const isOpen = detailTr.style.display !== 'none';
+  const arrowTd = tr.querySelector('td:first-child');
+  if(isOpen){
+    detailTr.style.display = 'none';
+    if(arrowTd) arrowTd.innerHTML = arrowTd.innerHTML.replace('▼', '▶');
+    return;
+  }
+  detailTr.style.display = 'table-row';
+  if(arrowTd) arrowTd.innerHTML = arrowTd.innerHTML.replace('▶', '▼');
+  const td = detailTr.querySelector('td');
+  if(td.dataset.loaded === '1') return;
+  td.innerHTML = '<div style="padding:.5rem .8rem;color:var(--muted);font-size:.78rem">Cargando…</div>';
+  try {
+    const d = await api(`/api/admin/remuneraciones/costos-descontados?date_from=${_remCostosRange.dFrom}&date_to=${_remCostosRange.dTo}`);
+    renderRemDescontadosDetail(td, d.detalle || []);
+    td.dataset.loaded = '1';
+  } catch(e){
+    td.innerHTML = `<div style="padding:.5rem .8rem;color:#ef4444;font-size:.78rem">❌ ${e.message}</div>`;
+  }
+}
+
+function renderRemDescontadosDetail(td, items){
+  if(!items.length){
+    td.innerHTML = '<div style="padding:.5rem .8rem;color:var(--muted);font-size:.78rem">Nada excluido este período.</div>';
+    return;
+  }
+  td.innerHTML = `
+    <table style="width:100%;border-collapse:collapse;font-size:.78rem;background:rgba(0,0,0,.2)">
+      <thead><tr style="text-align:left;color:var(--muted)">
+        <th style="padding:.3rem .5rem .3rem 1.5rem">Fecha</th>
+        <th style="padding:.3rem .5rem">Qué se descontó</th>
+        <th style="padding:.3rem .5rem">Categoría 1</th>
+        <th style="padding:.3rem .5rem">Categoría 2</th>
+        <th style="padding:.3rem .5rem;text-align:right">Monto</th>
+      </tr></thead>
+      <tbody>
+        ${items.map(it => `
+          <tr style="border-top:1px solid var(--border)">
+            <td style="padding:.3rem .5rem .3rem 1.5rem">${it.fecha}</td>
+            <td style="padding:.3rem .5rem">${escHtml(it.descripcion || '')}</td>
+            <td style="padding:.3rem .5rem">${escHtml(it.categoria_1 || '')}</td>
+            <td style="padding:.3rem .5rem">${escHtml(it.categoria_2 || '')}</td>
+            <td style="padding:.3rem .5rem;text-align:right;color:#ef4444">${fmtMoney(it.monto)}</td>
+          </tr>`).join('')}
       </tbody>
     </table>`;
 }
