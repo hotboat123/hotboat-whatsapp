@@ -672,7 +672,9 @@ def get_bookings_for_post_visit_check(window_minutes: int = 20, target_minutes_a
         with conn.cursor() as cur:
             cur.execute("""
                 ALTER TABLE all_appointments
-                    ADD COLUMN IF NOT EXISTS post_visit_check_notif_sent_at TIMESTAMPTZ
+                    ADD COLUMN IF NOT EXISTS post_visit_check_notif_sent_at TIMESTAMPTZ;
+                ALTER TABLE all_appointments
+                    ADD COLUMN IF NOT EXISTS video_estado TEXT;
             """)
             conn.commit()
 
@@ -685,6 +687,7 @@ def get_bookings_for_post_visit_check(window_minutes: int = 20, target_minutes_a
                        NULLIF(num_personas, '')::integer AS num_personas,
                        num_adultos, num_ninos, nombre_adultos, nombre_ninos,
                        ciudad_origen, como_supieron, categoria_clientes, quien_atendio,
+                       video_estado,
                        COALESCE(pagos, '[]'::jsonb) AS pagos,
                        ingreso_total, status
                 FROM all_appointments
@@ -697,7 +700,7 @@ def get_bookings_for_post_visit_check(window_minutes: int = 20, target_minutes_a
             cols = ["id", "booking_ref", "customer_name", "customer_phone", "customer_email",
                     "booking_date", "booking_time", "num_personas", "num_adultos", "num_ninos",
                     "nombre_adultos", "nombre_ninos", "ciudad_origen", "como_supieron",
-                    "categoria_clientes", "quien_atendio", "pagos", "ingreso_total", "status"]
+                    "categoria_clientes", "quien_atendio", "video_estado", "pagos", "ingreso_total", "status"]
             rows = []
             for row in cur.fetchall():
                 d = dict(zip(cols, row))
@@ -741,6 +744,7 @@ def get_bookings_for_post_visit_check_reminder(window_minutes: int = 20, target_
                        NULLIF(num_personas, '')::integer AS num_personas,
                        num_adultos, num_ninos, nombre_adultos, nombre_ninos,
                        ciudad_origen, como_supieron, categoria_clientes, quien_atendio,
+                       video_estado,
                        COALESCE(pagos, '[]'::jsonb) AS pagos,
                        ingreso_total, status
                 FROM all_appointments
@@ -754,7 +758,7 @@ def get_bookings_for_post_visit_check_reminder(window_minutes: int = 20, target_
             cols = ["id", "booking_ref", "customer_name", "customer_phone", "customer_email",
                     "booking_date", "booking_time", "num_personas", "num_adultos", "num_ninos",
                     "nombre_adultos", "nombre_ninos", "ciudad_origen", "como_supieron",
-                    "categoria_clientes", "quien_atendio", "pagos", "ingreso_total", "status"]
+                    "categoria_clientes", "quien_atendio", "video_estado", "pagos", "ingreso_total", "status"]
             rows = []
             for row in cur.fetchall():
                 d = dict(zip(cols, row))

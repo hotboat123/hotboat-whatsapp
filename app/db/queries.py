@@ -166,13 +166,21 @@ async def get_booked_slots(
     """
     Booked slots for availability: ``all_appointments`` only (all sources).
 
-    ``exclude_statuses`` (from Booknetic-era config) is applied here but
-    ``pending_payment`` is never excluded so unpaid web bookings still block the slot.
+    ``exclude_statuses`` (from Booknetic-era config) is applied here.
+    ``pending_payment`` (an unpaid web booking) is always excluded too, so it
+    never blocks the slot for other customers — changed 2026-12 at the
+    owner's request: an unpaid draft used to hold the slot until it expired
+    (see the since-removed PENDING_PAYMENT_STALE_MINUTES sweep in
+    app/main.py), which meant one abandoned checkout could lock out a real
+    buyer. The row itself is never touched here or auto-cancelled anymore —
+    it just stays 'pending_payment' indefinitely until an admin manually
+    confirms or cancels it from the panel. GYG holds are a different status
+    ('gyg_hold', see app/booking/gyg_router.py) and are NOT affected by this —
+    they still block the slot as before.
     """
 
-    base_excl = {"cancelled", "rejected", "cancelada", "solicitud"}
+    base_excl = {"cancelled", "rejected", "cancelada", "solicitud", "pending_payment"}
     base_excl.update(exclude_statuses or [])
-    base_excl.discard("pending_payment")  # web holds slot until TTL / payment
     eff_exclude = sorted(base_excl)
 
     try:

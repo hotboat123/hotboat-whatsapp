@@ -224,22 +224,21 @@ def _get_session_variant_key(request: Request) -> str | None:
         pass
     return None
 
-# ── Pending-payment cleanup ─────────────────────────────────────────────────
-# Runs on its own schedule (previously tucked inside a since-removed
-# reservas_con_extras→all_appointments sync job — that Google Sheets table
-# was retired for good and dropped, so the sync that depended on it, and its
-# "🔄 Sincronizar" admin button, were removed entirely rather than left
-# throwing "relation does not exist" every 30 min). Marks the booking 'cancelled' instead of
-# deleting it, so the lead/contact info isn't lost — 'cancelled' is already
-# in AVAILABILITY_CONFIG.exclude_statuses, so the slot frees up immediately.
-#
-# Set to 10 (not 5) on purpose: hotboat-email-marketing-spec's "abandoned
-# cart" automation (automation_engine.py::_check_abandoned_booking) polls
-# every 1 min for rows still WHERE status='pending_payment' starting at
-# delay_minutes=5 old, to send the first recovery email — reusing 5 here
-# would race it and could skip that email for some leads. 10 min gives that
-# poll a real window (5-10 min old) to catch the row before we flip it away
-# from 'pending_payment'.
+# ── Pending-payment cleanup (DEFINED BUT NOT SCHEDULED — see
+# _acquire_lock_and_start_schedulers below) ──────────────────────────────────
+# Used to run every 2 min so an unpaid web booking would flip to 'cancelled'
+# after PENDING_PAYMENT_STALE_MINUTES, specifically to free the slot it was
+# holding. As of 2026-12, get_booked_slots() never lets 'pending_payment'
+# block the slot in the first place (owner's request — a real buyer
+# shouldn't get locked out by someone else's abandoned checkout), so that
+# reason is gone, and the owner wants these rows to stay visibly
+# 'pending_payment' indefinitely so he can find and manually resolve them
+# later rather than have them silently disappear into 'cancelled'. Left
+# defined (not deleted) in case a longer-horizon cleanup is wanted later —
+# hotboat-email-marketing-spec's "abandoned cart" automation
+# (automation_engine.py::_check_abandoned_booking) still reads
+# WHERE status='pending_payment' rows 5+ min old on its own, independent of
+# this function ever running.
 PENDING_PAYMENT_STALE_MINUTES = 10
 
 def _do_pending_payment_cleanup():
@@ -529,6 +528,59 @@ async def _run_flujo_caja_sheets_sync_scheduler():
         except Exception as e:
             logger.error(f"Flujo de Caja sheet sync error: {e}")
         await asyncio.sleep(60)
+
+
+async def _run_remuneraciones_sheets_sync_scheduler():
+    """Reconcile the Sistema de Remuneraciones (Mensual/Semanal/Diario) with
+    its Google Sheet tabs every 90s — pulls manual Gas/Leña edits into the
+    DB, pushes freshly computed totals. No-ops (see
+    remuneraciones_sheets_sync._get_spreadsheet) until
+    GOOGLE_SERVICE_ACCOUNT_JSON is configured. Staggered start so it
+    doesn't compete with the Flujo de Caja sheet sync on boot."""
+    await asyncio.sleep(70)
+    while True:
+        try:
+            from app.booking.remuneraciones_sheets_sync import sync_once
+            result = await asyncio.to_thread(sync_once)
+            if result.get("pulled") or result.get("pushed"):
+                logger.info(f"📊 Remuneraciones sheet sync: {result}")
+        except Exception as e:
+            logger.error(f"Remuneraciones sheet sync error: {e}")
+        await asyncio.sleep(90)
+
+
+async def _run_finanzas_movimientos_sync_scheduler():
+    """Re-ingest Tomás's real finance ledger ("Finanzas_HotBoat_5" →
+    "Movimientos") every 5 min — read-only, truncate + bulk insert into
+    finanzas_movimientos (see finanzas_movimientos_sync.py). No-ops until
+    GOOGLE_SERVICE_ACCOUNT_JSON/GOOGLE_FINANZAS_SHEET_ID are configured."""
+    await asyncio.sleep(50)
+    while True:
+        try:
+            from app.booking.finanzas_movimientos_sync import sync_once
+            result = await asyncio.to_thread(sync_once)
+            if result.get("rows") is not None:
+                logger.info(f"📒 Finanzas movimientos sync: {result}")
+        except Exception as e:
+            logger.error(f"Finanzas movimientos sync error: {e}")
+        await asyncio.sleep(300)
+
+
+async def _run_remuneraciones_pagos_recalcular_scheduler():
+    """Recalcula (backfill) los ledgers de pago/vesting por trabajador
+    (trimestral Manager/Assistant Manager, mensual Vendedor/Ayudante) cada
+    6 horas — idempotente, ver remuneraciones_router._recalcular_pagos().
+    No urgente (los períodos cierran mensual/trimestralmente), así que no
+    necesita correr más seguido."""
+    await asyncio.sleep(90)
+    while True:
+        try:
+            from app.booking.remuneraciones_router import _recalcular_pagos
+            result = await asyncio.to_thread(_recalcular_pagos)
+            logger.info(f"💰 Remuneraciones pagos/vesting recalculado: {result}")
+        except Exception as e:
+            logger.error(f"Remuneraciones pagos/vesting recalcular error: {e}")
+        await asyncio.sleep(6 * 3600)
 
 
 async def _run_stock_consume_scheduler():
@@ -937,6 +989,11 @@ async def lifespan(app: FastAPI):
     except Exception as _e:
         logger.warning(f"remuneraciones tables setup skipped: {_e}")
     try:
+        from app.booking.finanzas_movimientos_sync import _ensure_tables as _ensure_finanzas_tables
+        _ensure_finanzas_tables()
+    except Exception as _e:
+        logger.warning(f"finanzas_movimientos tables setup skipped: {_e}")
+    try:
         from app.bot.ai_usage import _ensure_tables as _ensure_ai_usage_tables
         _ensure_ai_usage_tables()
     except Exception as _e:
@@ -972,7 +1029,16 @@ async def lifespan(app: FastAPI):
             await asyncio.sleep(30)
 
         scheduler_tasks.extend([
-            asyncio.create_task(_run_pending_payment_cleanup_scheduler()),
+            # _run_pending_payment_cleanup_scheduler() deliberately NOT
+            # started anymore (2026-12, owner's request): it used to flip an
+            # unpaid web booking to 'cancelled' after
+            # PENDING_PAYMENT_STALE_MINUTES specifically to free the slot —
+            # now that get_booked_slots() never lets 'pending_payment' block
+            # the slot in the first place (see its docstring), that reason is
+            # gone. The owner wants these rows to stay visibly
+            # 'pending_payment' indefinitely so he can find and manually
+            # confirm (or cancel) them later from the admin panel, instead of
+            # them silently flipping to 'cancelled' on their own.
             asyncio.create_task(_run_gyg_sync_scheduler()),
             asyncio.create_task(_run_email_sweeps_scheduler()),
             asyncio.create_task(_run_daily_summary_scheduler()),
@@ -991,8 +1057,10 @@ async def lifespan(app: FastAPI):
             asyncio.create_task(run_unanswered_alert_scheduler()),
             asyncio.create_task(run_csat_survey_scheduler()),
             asyncio.create_task(_run_flujo_caja_sheets_sync_scheduler()),
+            asyncio.create_task(_run_remuneraciones_sheets_sync_scheduler()),
+            asyncio.create_task(_run_finanzas_movimientos_sync_scheduler()),
+            asyncio.create_task(_run_remuneraciones_pagos_recalcular_scheduler()),
         ])
-        logger.info(f"🗑️ Pending-payment cleanup iniciado (cada 2 min, cancela > {PENDING_PAYMENT_STALE_MINUTES} min sin pagar)")
         logger.info("📧 Email sweeps scheduler iniciado (followup, cada 30 min)")
         logger.info("📅 Daily summary scheduler iniciado (08:00 Santiago)")
         logger.info("✍️ Signature summary scheduler iniciado (09:00 Santiago)")
@@ -1008,6 +1076,9 @@ async def lifespan(app: FastAPI):
         logger.info(f"⚠️ Unanswered-alert scheduler iniciado (cada 30s, alerta al operador a los {UNANSWERED_ALERT_MINUTES} min sin respuesta)")
         logger.info("🦜 CSAT survey scheduler iniciado (cada 60s, envía a las 23h50m sin mensajes)")
         logger.info("📊 Flujo de Caja sheet sync scheduler iniciado (cada 60s)")
+        logger.info("📊 Remuneraciones sheet sync scheduler iniciado (cada 90s)")
+        logger.info("📒 Finanzas movimientos sync scheduler iniciado (cada 5 min)")
+        logger.info("💰 Remuneraciones pagos/vesting recalculo scheduler iniciado (cada 6h)")
         logger.info("🌐 Visitor session closer iniciado (cada 2 min, cierra sesiones tras 5 min de inactividad)")
 
     lock_task = asyncio.create_task(_acquire_lock_and_start_schedulers())

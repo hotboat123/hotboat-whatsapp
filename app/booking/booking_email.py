@@ -2207,7 +2207,7 @@ def send_daily_summary_email() -> Dict[str, Any]:
                     SELECT nombre_cliente, email, telefono, hora, num_personas,
                            ingreso_total, status, extras_json, observaciones, created_at
                     FROM all_appointments
-                    WHERE fecha = %s AND status IS NOT NULL
+                    WHERE fecha = %s AND status = 'confirmed'
                     ORDER BY hora ASC NULLS LAST
                 """, (today_iso,))
                 cols = [d[0] for d in cur.description]
