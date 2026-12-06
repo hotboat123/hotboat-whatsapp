@@ -391,7 +391,7 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
     <div class="nav-item" onclick="showSection('clientes')" id="nav-clientes">
       <span class="ni">👥</span> Clientes
     </div>
-    <div class="nav-item" onclick="showSection('stats')" id="nav-stats">
+    <div class="nav-item" onclick="showSection('stats')" id="nav-stats" style="display:none">
       <span class="ni">📊</span> Estadisticas
     </div>
     <div class="nav-item" onclick="showSection('extras-cat')" id="nav-extras-cat">
@@ -409,13 +409,13 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
     <div class="nav-item" onclick="showSection('giftcards');loadGiftCards()" id="nav-giftcards">
       <span class="ni">🎀</span> Gift Cards
     </div>
-    <div class="nav-item" onclick="showSection('emails')" id="nav-emails">
+    <div class="nav-item" onclick="showSection('emails')" id="nav-emails" style="display:none">
       <span class="ni">✉️</span> Emails reservas
     </div>
     <div class="nav-item" onclick="showSection('alojamientos-admin')" id="nav-alojamientos-admin">
       <span class="ni">🏠</span> Alojamientos
     </div>
-    <div class="nav-item" onclick="showSection('aloj-bookings');loadAlojBookingsSection()" id="nav-aloj-bookings">
+    <div class="nav-item" onclick="showSection('aloj-bookings');loadAlojBookingsSection()" id="nav-aloj-bookings" style="display:none">
       <span class="ni">📋</span> Reservas Aloj.
     </div>
     <div class="nav-item" onclick="showSection('experiencias')" id="nav-experiencias">
@@ -433,13 +433,13 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
     <div class="nav-item" onclick="showSection('simulator')" id="nav-simulator">
       <span class="ni">🎯</span> Simulador
     </div>
-    <div class="nav-item" onclick="showSection('sueldos');calcWorkersView()" id="nav-sueldos">
+    <div class="nav-item" onclick="showSection('sueldos');calcWorkersView()" id="nav-sueldos" style="display:none">
       <span class="ni">👷</span> Sueldos
     </div>
     <div class="nav-item" onclick="showSection('remuneraciones')" id="nav-remuneraciones">
       <span class="ni">💼</span> Remuneraciones
     </div>
-    <div class="nav-item" onclick="showSection('comisiones');loadComisiones()" id="nav-comisiones">
+    <div class="nav-item" onclick="showSection('comisiones');loadComisiones()" id="nav-comisiones" style="display:none">
       <span class="ni">💸</span> Comisiones extras
     </div>
     <div class="nav-item" onclick="showSection('extras-vendidos');loadExtrasVendidos()" id="nav-extras-vendidos">
@@ -454,10 +454,10 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
     <div class="nav-item" onclick="showSection('chatbot')" id="nav-chatbot">
       <span class="ni">🤖</span> Chatbot
     </div>
-    <div class="nav-item" onclick="showSection('payment-test')" id="nav-payment-test">
+    <div class="nav-item" onclick="showSection('payment-test')" id="nav-payment-test" style="display:none">
       <span class="ni">💳</span> Test Pagos
     </div>
-    <div class="nav-item" onclick="showSection('logs')" id="nav-logs">
+    <div class="nav-item" onclick="showSection('logs')" id="nav-logs" style="display:none">
       <span class="ni">🔍</span> Logs
     </div>
     <div class="nav-item" onclick="showSection('settings')" id="nav-settings">
@@ -1740,7 +1740,10 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
       <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden">
         <div style="padding:.9rem 1.2rem;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center">
           <span style="font-weight:600;font-size:.92rem">Detalle P&amp;L</span>
-          <span id="fin-pnl-loading" style="color:var(--muted);font-size:.78rem"></span>
+          <div style="display:flex;align-items:center;gap:.8rem">
+            <span id="fin-pnl-loading" style="color:var(--muted);font-size:.78rem"></span>
+            <button id="fin-roles-toggle-btn" onclick="toggleFinRoles()" title="Muestra cuánto le corresponde a cada rol sobre la Utilidad a Repartir de cada fila (cascada del Sistema de Remuneraciones)" style="background:var(--card);border:1px solid var(--border);color:var(--muted);border-radius:6px;padding:.25rem .6rem;font-size:.72rem;cursor:pointer">👥 Pago por rol ▶</button>
+          </div>
         </div>
         <div style="overflow-x:auto">
           <table id="fin-pnl-table" style="width:100%;border-collapse:collapse;font-size:.81rem">
@@ -1765,6 +1768,10 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
                 <th style="padding:.55rem .45rem;text-align:right;color:#e74c3c" title="Google Ads">Google</th>
                 <th style="padding:.55rem .45rem;text-align:right">Utilidad a Repartir</th>
                 <th style="padding:.55rem .45rem;text-align:center">%</th>
+                <th class="fin-role-col" style="display:none;padding:.55rem .45rem;text-align:right;color:var(--muted)" title="Cascada de Remuneraciones aplicada a esta fila">Pago Vendedor</th>
+                <th class="fin-role-col" style="display:none;padding:.55rem .45rem;text-align:right;color:var(--muted)">Pago Ayudante</th>
+                <th class="fin-role-col" style="display:none;padding:.55rem .45rem;text-align:right;color:var(--muted)">Pago A.Manager</th>
+                <th class="fin-role-col" style="display:none;padding:.55rem .45rem;text-align:right;color:var(--muted)">Pago Manager</th>
               </tr>
             </thead>
             <tbody id="fin-pnl-tbody"></tbody>
@@ -4386,6 +4393,13 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
     <!-- ══ SISTEMA DE REMUNERACIONES SECTION ════════════════════════════════ -->
     <div id="section-remuneraciones" class="section">
 
+      <div class="gastos-tab-bar" style="display:flex;gap:.4rem;margin-bottom:.9rem;border-bottom:1px solid var(--border)">
+        <button class="rem-tab active" data-tab="real" onclick="setRemTab('real')">📊 Remuneraciones Reales</button>
+        <button class="rem-tab" data-tab="simulador" onclick="setRemTab('simulador')">🧪 Simulador de Escenarios</button>
+      </div>
+
+      <div id="rem-real-panel">
+
       <!-- Selector de mes + KPIs de utilidad -->
       <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.3rem;margin-bottom:1rem">
         <div style="display:flex;align-items:center;gap:.6rem;margin-bottom:1rem;flex-wrap:wrap">
@@ -4401,42 +4415,130 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
         <div id="rem-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem"></div>
       </div>
 
-      <!-- Bonos por trabajador -->
+      <!-- Desglose de ingresos -->
       <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.3rem;margin-bottom:1rem">
-        <div style="font-size:.8rem;font-weight:700;color:var(--muted);letter-spacing:.05em;margin-bottom:.8rem">💵 BONO REAL DEL MES POR TRABAJADOR</div>
+        <div style="font-size:.8rem;font-weight:700;color:var(--muted);letter-spacing:.05em;margin-bottom:.8rem">💵 DESGLOSE DE INGRESOS</div>
+        <div id="rem-ingresos-desglose" style="overflow-x:auto"></div>
+      </div>
+
+      <!-- Desglose de costos marcados -->
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.3rem;margin-bottom:1rem">
+        <div style="font-size:.8rem;font-weight:700;color:var(--muted);letter-spacing:.05em;margin-bottom:.8rem">🧾 DESGLOSE DE COSTOS (marcados + marketing + manuales)</div>
+        <div id="rem-costos-desglose" style="overflow-x:auto"></div>
+      </div>
+
+      <!-- Resultado del mes (cascada por rol) -->
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.3rem;margin-bottom:1rem">
+        <div style="font-size:.8rem;font-weight:700;color:var(--muted);letter-spacing:.05em;margin-bottom:.8rem">💵 REMUNERACIONES DEL MES (CASCADA POR ROL)</div>
         <div id="rem-bonos" style="overflow-x:auto"></div>
       </div>
 
-      <!-- Trabajadores (config propia de Remuneraciones) -->
+      <!-- Configuración de Roles -->
       <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.3rem;margin-bottom:1rem">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.8rem">
-          <div style="font-size:.8rem;font-weight:700;color:var(--muted);letter-spacing:.05em">👷 TRABAJADORES Y TRAMOS POR UTILIDAD</div>
-          <div>
-            <button onclick="remAddWorker()" style="background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.35rem .7rem;font-size:.78rem;cursor:pointer">+ Trabajador</button>
-            <button onclick="remSaveWorkers()" style="background:var(--gold);border:none;color:#1a1a1a;border-radius:6px;padding:.35rem .9rem;font-size:.78rem;font-weight:700;cursor:pointer;margin-left:.4rem">Guardar</button>
+          <div style="font-size:.8rem;font-weight:700;color:var(--muted);letter-spacing:.05em">⚙️ CONFIGURACIÓN DE ROLES</div>
+          <button onclick="remSaveConfig()" style="background:var(--gold);border:none;color:#1a1a1a;border-radius:6px;padding:.35rem .9rem;font-size:.78rem;font-weight:700;cursor:pointer">Guardar</button>
+        </div>
+        <div style="font-size:.72rem;color:var(--muted);margin-bottom:.6rem">
+          Cada rol cobra su % sobre lo que va quedando de la utilidad después del rol anterior (Vendedor → Ayudante → Assistant Manager → Manager) — mismo modelo que tu hoja de referencia "Remun_Pct".
+        </div>
+        <div id="rem-config"></div>
+      </div>
+
+      <!-- Trabajadores (registro real, independiente de la config de roles) -->
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.3rem;margin-bottom:1rem">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.8rem">
+          <div style="font-size:.8rem;font-weight:700;color:var(--muted);letter-spacing:.05em">👷 TRABAJADORES</div>
+          <button onclick="remAddTrabajador()" style="background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.35rem .7rem;font-size:.78rem;cursor:pointer">+ Trabajador</button>
+        </div>
+        <div style="font-size:.72rem;color:var(--muted);margin-bottom:.6rem">
+          Personas reales asignadas a cada rol — el vesting (pago diferido, pérdida al renunciar) es por persona, no por rol, ya que un rol puede cambiar de ocupante con el tiempo.
+        </div>
+        <div id="rem-trabajadores"></div>
+      </div>
+
+      <!-- Saldo pendiente — todos los trabajadores -->
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.3rem;margin-bottom:1rem">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.6rem">
+          <div style="font-size:.8rem;font-weight:700;color:var(--muted);letter-spacing:.05em">📊 SALDO PENDIENTE — TODOS LOS TRABAJADORES</div>
+          <button onclick="loadRemPagosTodos()" style="background:transparent;border:1px solid var(--border);color:var(--muted);border-radius:6px;padding:.25rem .7rem;font-size:.75rem;cursor:pointer">↺ Actualizar</button>
+        </div>
+        <div style="font-size:.72rem;color:var(--muted);margin-bottom:.6rem">
+          Cuánto se le debe a cada trabajador en total (lo calculado menos lo ya pagado según Finanzas_HotBoat_5), visible para todos — no solo el seleccionado abajo.
+        </div>
+        <div id="rem-pagos-todos" style="overflow-x:auto"></div>
+      </div>
+
+      <!-- Proyección de pagos por mes (todos los trabajadores) -->
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.3rem;margin-bottom:1rem">
+        <div style="font-size:.8rem;font-weight:700;color:var(--muted);letter-spacing:.05em;margin-bottom:.6rem">📈 PROYECCIÓN DE PAGOS POR MES</div>
+        <div style="font-size:.72rem;color:var(--muted);margin-bottom:.8rem">
+          Una barra por trabajador en cada mes: pago instantáneo al cierre del trimestre/mes + pago diferido cuando vesta (Manager/Assistant Manager), avance/liquidación mensual (Vendedor/Ayudante). No incluye el sueldo base fijo.
+        </div>
+        <canvas id="rem-pagos-chart" height="220" style="width:100%;display:block"></canvas>
+        <div id="rem-pagos-chart-legend" style="display:flex;flex-wrap:wrap;gap:.6rem .9rem;margin-top:.7rem;font-size:.74rem"></div>
+      </div>
+
+      <!-- Pagos y Vesting -->
+      <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.3rem;margin-bottom:1rem">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.8rem;flex-wrap:wrap;gap:.6rem">
+          <div style="font-size:.8rem;font-weight:700;color:var(--muted);letter-spacing:.05em">💰 PAGOS Y VESTING</div>
+          <div style="display:flex;align-items:center;gap:.6rem">
+            <select id="rem-pagos-trabajador" onchange="loadRemPagosResumen()" style="background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.3rem .5rem;font-size:.82rem"></select>
+            <button onclick="remRecalcularPagos()" style="background:var(--card);border:1px solid var(--border);color:var(--muted);border-radius:6px;padding:.3rem .7rem;font-size:.75rem;cursor:pointer">🔄 Recalcular</button>
           </div>
         </div>
         <div style="font-size:.72rem;color:var(--muted);margin-bottom:.6rem">
-          Configuración independiente de la del Simulador — el bono real se calcula sobre la utilidad estimada del mes, no sobre un escenario hipotético.
+          Manager/Assistant Manager: trimestral, 2/3 ahora + 1/3 diferido (6/3 meses) — se pierde si renuncia antes. Vendedor/Ayudante: mensual, avance 2/3 + liquidación el mes siguiente (sin pérdida).
         </div>
-        <div id="rem-workers"></div>
+        <div id="rem-pagos-resumen"></div>
       </div>
 
       <!-- Categorías de gastos que cuentan para remuneraciones -->
       <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.3rem;margin-bottom:1rem">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.8rem">
+        <div style="display:flex;justify-content:space-between;align-items:center;cursor:pointer" onclick="toggleRemCategoriasPanel()">
           <div style="font-size:.8rem;font-weight:700;color:var(--muted);letter-spacing:.05em">🧾 CATEGORÍAS DE GASTOS QUE CUENTAN</div>
-          <button onclick="remSaveCategorias()" style="background:var(--gold);border:none;color:#1a1a1a;border-radius:6px;padding:.35rem .9rem;font-size:.78rem;font-weight:700;cursor:pointer">Guardar</button>
+          <span id="rem-categorias-toggle-icon" style="color:var(--muted);font-size:.78rem;font-weight:600">▸ Mostrar / elegir</span>
         </div>
-        <div style="font-size:.72rem;color:var(--muted);margin-bottom:.6rem">
-          Marca una vez las categorías/subcategorías de Gastos que deben restar de la utilidad (agua, arriendo, internet, supermercado/extras, devoluciones, etc.). Todo gasto nuevo bien categorizado entra solo, sin elegir nada cada mes.
+        <div id="rem-categorias-body" style="display:none;margin-top:.9rem">
+          <div style="display:flex;justify-content:flex-end;margin-bottom:.6rem">
+            <button onclick="remSaveCategorias()" style="background:var(--gold);border:none;color:#1a1a1a;border-radius:6px;padding:.35rem .9rem;font-size:.78rem;font-weight:700;cursor:pointer">Guardar</button>
+          </div>
+          <div style="font-size:.72rem;color:var(--muted);margin-bottom:.4rem">
+            Marca una vez las categorías de <b>Flujo de Caja</b> (agua, arriendo, internet, supermercado, gas, etc.) que deben restar de la utilidad. Todo movimiento nuevo bien categorizado entra solo, sin elegir nada cada mes.
+          </div>
+          <div style="font-size:.72rem;color:#f59e0b;margin-bottom:.6rem">
+            ⚠️ No marques categorías de sueldos ya pagados (ej. "Sueldos", "Costos Variables / Sueldo") — contarían doble junto con la cascada de remuneraciones.
+          </div>
+          <div id="rem-categorias" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.9rem"></div>
+          <div style="margin-top:.9rem;padding-top:.8rem;border-top:1px solid var(--border)">
+            <div style="font-size:.72rem;color:var(--muted);margin-bottom:.5rem">
+              ¿Una categoría que todavía no tiene ningún movimiento este período (ej. un costo fijo que aún no registras este mes)? Agrégala a mano para dejarla lista:
+            </div>
+            <div style="display:flex;gap:.5rem;align-items:end;flex-wrap:wrap">
+              <div>
+                <label style="font-size:.7rem;color:var(--muted);display:block;margin-bottom:.15rem">Categoría 1</label>
+                <input type="text" id="rem-cat-nueva-1" placeholder="Costos Fijos" style="background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.3rem .5rem;font-size:.82rem;width:150px">
+              </div>
+              <div>
+                <label style="font-size:.7rem;color:var(--muted);display:block;margin-bottom:.15rem">Categoría 2</label>
+                <input type="text" id="rem-cat-nueva-2" placeholder="Agua" style="background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.3rem .5rem;font-size:.82rem;width:150px">
+              </div>
+              <button onclick="remAgregarCategoria()" style="background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.35rem .7rem;font-size:.78rem;cursor:pointer">+ Agregar categoría</button>
+            </div>
+          </div>
         </div>
-        <div id="rem-categorias" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.9rem"></div>
       </div>
 
       <!-- Costos manuales (gas, leña) -->
       <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.3rem;margin-bottom:1rem">
         <div style="font-size:.8rem;font-weight:700;color:var(--muted);letter-spacing:.05em;margin-bottom:.8rem">🔥 COSTOS MANUALES (gas, leña, etc.)</div>
+        <div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-bottom:.9rem;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:.5rem .7rem">
+          <label style="font-size:.72rem;color:var(--muted)">Costos fijos que se esperan <b>todos los meses</b> (separados por coma):</label>
+          <input type="text" id="rem-costos-esperados-input" placeholder="Agua, Leña" style="flex:1;min-width:160px;background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.3rem .5rem;font-size:.82rem">
+          <button onclick="remGuardarCostosFijosEsperados()" style="background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.3rem .7rem;font-size:.76rem;cursor:pointer">Guardar</button>
+        </div>
+        <div id="rem-manuales-faltantes"></div>
         <div style="display:flex;gap:.5rem;align-items:end;flex-wrap:wrap;margin-bottom:.8rem">
           <div>
             <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:.2rem">Mes</label>
@@ -4444,7 +4546,7 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
           </div>
           <div>
             <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:.2rem">Concepto</label>
-            <input type="text" id="rem-manual-concepto" placeholder="gas / leña" style="background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.32rem .5rem;font-size:.85rem;width:140px">
+            <input type="text" id="rem-manual-concepto" placeholder="leña" style="background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.32rem .5rem;font-size:.85rem;width:140px">
           </div>
           <div>
             <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:.2rem">Monto</label>
@@ -4454,6 +4556,95 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
         </div>
         <div id="rem-manuales-list" style="overflow-x:auto"></div>
       </div>
+
+      </div><!-- /rem-real-panel -->
+
+      <!-- ══ SIMULADOR DE ESCENARIOS (dentro de Remuneraciones) ═══════════════ -->
+      <div id="rem-simulador-panel" style="display:none">
+
+        <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.3rem;margin-bottom:1rem">
+          <div style="font-size:.8rem;font-weight:700;color:var(--muted);letter-spacing:.05em;margin-bottom:.6rem">🧪 SIMULADOR DE ESCENARIOS</div>
+          <div style="font-size:.78rem;color:var(--muted);margin-bottom:.9rem;line-height:1.55">
+            Ajusta los supuestos de un mes (reservas, ticket medio, marketing, costos) y mira al instante cuánto le tocaría
+            a cada rol con el % vigente hoy en "Configuración de Roles". Sirve para que el equipo vea cuánto ganaría en
+            distintos escenarios — no cambia ni guarda nada real.
+          </div>
+          <div style="display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin-bottom:1.1rem">
+            <label style="font-size:.72rem;color:var(--muted)">Cargar escenario:</label>
+            <select id="rsim-preset-select" onchange="remSimCargarPreset(this.value)" style="background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.4rem .6rem;font-size:.82rem">
+              <option value="">— Elegir —</option>
+              <option value="2026">📅 2026 (promedio actual)</option>
+              <optgroup label="2027 — proyección mes a mes">
+                <option value="2027-01">Enero 2027</option>
+                <option value="2027-02">Febrero 2027</option>
+                <option value="2027-03">Marzo 2027</option>
+                <option value="2027-04">Abril 2027</option>
+                <option value="2027-05">Mayo 2027</option>
+                <option value="2027-06">Junio 2027</option>
+                <option value="2027-07">Julio 2027</option>
+                <option value="2027-08">Agosto 2027</option>
+                <option value="2027-09">Septiembre 2027</option>
+                <option value="2027-10">Octubre 2027</option>
+                <option value="2027-11">Noviembre 2027</option>
+                <option value="2027-12">Diciembre 2027</option>
+              </optgroup>
+            </select>
+          </div>
+          <div style="font-size:.7rem;color:var(--muted);margin-bottom:.8rem">
+            Cada mes de 2027 trae las reservas, el ticket medio y el marketing de la proyección real de Tomás para ese
+            mes (hay temporada alta en Ene/Feb) — el resto de los supuestos de crecimiento quedan igual que 2026.
+            Puedes editar cualquier campo después de cargar un escenario.
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:1rem">
+            <div>
+              <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:.3rem">Reservas por mes</label>
+              <input type="number" id="rsim-reservas" value="42" min="0" step="1" oninput="remSimCalc()"
+                style="width:100%;box-sizing:border-box;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.4rem .6rem;font-size:.88rem">
+            </div>
+            <div>
+              <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:.3rem">Ticket medio por reserva ($)</label>
+              <input type="number" id="rsim-ticket" value="161887" min="0" step="1000" oninput="remSimCalc()"
+                style="width:100%;box-sizing:border-box;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.4rem .6rem;font-size:.88rem">
+            </div>
+            <div>
+              <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:.3rem">Marketing mensual ($)</label>
+              <input type="number" id="rsim-marketing" value="562815" min="0" step="10000" oninput="remSimCalc()"
+                style="width:100%;box-sizing:border-box;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.4rem .6rem;font-size:.88rem">
+            </div>
+            <div>
+              <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:.3rem">Costo operativo por reserva ($)</label>
+              <input type="number" id="rsim-costo-reserva" value="18000" min="0" step="500" oninput="remSimCalc()"
+                style="width:100%;box-sizing:border-box;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.4rem .6rem;font-size:.88rem">
+            </div>
+            <div>
+              <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:.3rem">Comisión tarjetas (%)</label>
+              <input type="number" id="rsim-comision-pct" value="3.4" min="0" max="100" step="0.1" oninput="remSimCalc()"
+                style="width:100%;box-sizing:border-box;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.4rem .6rem;font-size:.88rem">
+            </div>
+            <div>
+              <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:.3rem">Costos fijos mensuales ($)</label>
+              <input type="number" id="rsim-fijos" value="450000" min="0" step="10000" oninput="remSimCalc()"
+                style="width:100%;box-sizing:border-box;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.4rem .6rem;font-size:.88rem">
+            </div>
+            <div>
+              <label style="font-size:.72rem;color:var(--muted);display:block;margin-bottom:.3rem">Costos manuales (agua, leña, etc.) ($)</label>
+              <input type="number" id="rsim-manuales" value="0" min="0" step="5000" oninput="remSimCalc()"
+                style="width:100%;box-sizing:border-box;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.4rem .6rem;font-size:.88rem">
+            </div>
+          </div>
+        </div>
+
+        <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.3rem;margin-bottom:1rem">
+          <div id="rsim-kpis" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.7rem"></div>
+        </div>
+
+        <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:1.1rem 1.3rem;margin-bottom:1rem">
+          <div style="font-size:.8rem;font-weight:700;color:var(--muted);letter-spacing:.05em;margin-bottom:.8rem">💵 LO QUE GANARÍA CADA ROL ESTE MES (escenario simulado)</div>
+          <div id="rsim-bonos" style="overflow-x:auto"></div>
+        </div>
+
+
+      </div><!-- /rem-simulador-panel -->
 
     </div><!-- /section-remuneraciones -->
 
@@ -5405,7 +5596,7 @@ async function api(url, opts={}){
 function debounce(fn, ms){ let t; return (...a)=>{ clearTimeout(t); t=setTimeout(()=>fn(...a),ms); }; }
 
 // ── Sistema de Remuneraciones ──────────────────────────────────────────────
-let _remWorkers = [];
+let _remConfig = null;
 let _remCategorias = [];
 
 function _remMonthBounds(y, m){
@@ -5427,21 +5618,30 @@ async function loadRemuneraciones(){
     ySel.value = now.getFullYear();
     document.getElementById('rem-month').value = now.getMonth()+1;
   }
-  await Promise.all([loadRemCategorias(), loadRemWorkers()]);
+  await Promise.all([loadRemCategorias(), loadRemConfig(), loadRemTrabajadores(), loadRemCostosFijosEsperados()]);
   await loadRemuneracionesMes();
+  loadRemPagosTodos();
+  loadRemPagosProyeccion();
 }
+
+let _remCostosRange = null; // {dFrom, dTo} del mes actualmente cargado — usado por toggleRemMovimientos
+function _remAttrEsc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
 
 async function loadRemuneracionesMes(){
   const y = +document.getElementById('rem-year').value;
   const m = +document.getElementById('rem-month').value;
   const [dFrom, dTo] = _remMonthBounds(y, m);
+  _remCostosRange = {dFrom, dTo};
   try {
-    const [resumen, bonos] = await Promise.all([
+    const [resumen, bonos, desglose] = await Promise.all([
       api(`/api/admin/remuneraciones/resumen?date_from=${dFrom}&date_to=${dTo}`),
       api(`/api/admin/remuneraciones/bonos?year=${y}&month=${m}`),
+      api(`/api/admin/remuneraciones/costos-marcados-desglose?date_from=${dFrom}&date_to=${dTo}`),
     ]);
     renderRemKpis(resumen.totales);
+    renderRemIngresosDesglose(resumen.totales);
     renderRemBonos(bonos);
+    renderRemCostosDesglose(desglose, resumen.totales);
   } catch(e){ showToast('❌ '+e.message); }
   loadRemManuales(y);
 }
@@ -5454,42 +5654,314 @@ function renderRemKpis(t){
       <div style="font-size:.7rem;color:var(--muted);margin-bottom:.25rem">${label}</div>
       <div style="font-size:1.05rem;font-weight:700;color:${color||'var(--text)'}">${fmtMoney(val)}</div>
     </div>`;
+  const costosTotales = (t.costos_marcados||0) + (t.marketing||0) + (t.costos_manuales||0);
   el.innerHTML =
     card('Ingresos (sin IVA)', t.ingresos) +
-    card('− Costos marcados', -t.costos_marcados) +
-    card('− Marketing', -t.marketing) +
-    card('− Gas/Leña (manual)', -t.costos_manuales) +
+    card('− Costos totales', -costosTotales) +
     card('= Utilidad estimada', t.utilidad_estimada, t.utilidad_estimada>=0 ? 'var(--gold)' : '#ef4444');
 }
 
-function renderRemBonos(data){
-  const el = document.getElementById('rem-bonos');
+function renderRemIngresosDesglose(t){
+  const el = document.getElementById('rem-ingresos-desglose');
   if(!el) return;
-  if(!data.bonos || !data.bonos.length){
-    el.innerHTML = '<div style="color:var(--muted);font-size:.82rem">Sin trabajadores configurados todavía — agrégalos abajo.</div>';
-    return;
-  }
+  const rows = [
+    ['🚤 Reservas', t.ingreso_reserva],
+    ['🏠 Alojamientos', t.ingreso_aloj],
+    ['🎯 Actividades', t.ingreso_exp],
+    ['🛍️ Extras', t.ingreso_extra],
+  ];
   el.innerHTML = `
     <table style="width:100%;border-collapse:collapse;font-size:.85rem">
       <thead><tr style="text-align:left;color:var(--muted);font-size:.72rem">
-        <th style="padding:.4rem .5rem">Trabajador</th><th style="padding:.4rem .5rem">Sueldo base</th>
-        <th style="padding:.4rem .5rem">% aplicado</th><th style="padding:.4rem .5rem">Bono utilidad</th>
-        <th style="padding:.4rem .5rem">Total a pagar</th>
+        <th style="padding:.3rem .5rem">Fuente</th><th style="padding:.3rem .5rem;text-align:right">Monto</th>
       </tr></thead>
       <tbody>
-        ${data.bonos.map(b => `
+        ${rows.map(([label, val]) => `
           <tr style="border-top:1px solid var(--border)">
-            <td style="padding:.4rem .5rem">${escHtml(b.nombre)}</td>
-            <td style="padding:.4rem .5rem">${fmtMoney(b.sueldo_base)}</td>
-            <td style="padding:.4rem .5rem">${b.pct_aplicado}%</td>
-            <td style="padding:.4rem .5rem">${fmtMoney(b.bono_utilidad)}</td>
-            <td style="padding:.4rem .5rem;font-weight:700;color:var(--gold)">${fmtMoney(b.total)}</td>
+            <td style="padding:.3rem .5rem">${label}</td>
+            <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(val||0)}</td>
+          </tr>`).join('')}
+        <tr style="border-top:2px solid var(--border)">
+          <td style="padding:.3rem .5rem;font-weight:700;color:var(--gold)">Total ingresos</td>
+          <td style="padding:.3rem .5rem;text-align:right;font-weight:700;color:var(--gold)">${fmtMoney(t.ingresos||0)}</td>
+        </tr>
+      </tbody>
+    </table>`;
+}
+
+function renderRemCostosDesglose(data, totales){
+  const el = document.getElementById('rem-costos-desglose');
+  if(!el) return;
+  totales = totales || {};
+  const catRows = (data.categorias||[]).map((c, idx) => `
+          <tr style="border-top:1px solid var(--border);cursor:pointer" data-cat1="${_remAttrEsc(c.categoria_1)}" data-cat2="${_remAttrEsc(c.categoria_2)}" onclick="toggleRemMovimientos(this, ${idx})" title="Ver movimientos">
+            <td style="padding:.3rem .5rem">▶ ${escHtml(c.categoria_1 || '—')}</td>
+            <td style="padding:.3rem .5rem">${escHtml(c.categoria_2 || '—')}</td>
+            <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(c.monto)}</td>
+          </tr>
+          <tr class="rem-mov-detail" id="rem-mov-detail-${idx}" style="display:none">
+            <td colspan="3" style="padding:0"></td>
+          </tr>`).join('');
+  const costosTotales = (totales.costos_marcados||0) + (totales.marketing||0) + (totales.costos_manuales||0);
+  el.innerHTML = `
+    <table style="width:100%;border-collapse:collapse;font-size:.85rem">
+      <thead><tr style="text-align:left;color:var(--muted);font-size:.72rem">
+        <th style="padding:.3rem .5rem">Categoría 1</th><th style="padding:.3rem .5rem">Categoría 2</th>
+        <th style="padding:.3rem .5rem;text-align:right">Monto</th>
+      </tr></thead>
+      <tbody>
+        ${catRows || '<tr><td colspan="3" style="padding:.4rem .5rem;color:var(--muted)">Sin costos marcados este mes.</td></tr>'}
+        <tr style="border-top:1px solid var(--border)">
+          <td style="padding:.3rem .5rem;font-weight:700" colspan="2">Subtotal costos marcados</td>
+          <td style="padding:.3rem .5rem;text-align:right;font-weight:700">${fmtMoney(data.total||0)}</td>
+        </tr>
+        <tr style="border-top:1px solid var(--border)">
+          <td style="padding:.3rem .5rem" colspan="2">📣 Marketing — Meta Ads</td>
+          <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(totales.marketing_meta||0)}</td>
+        </tr>
+        <tr>
+          <td style="padding:.3rem .5rem" colspan="2">📣 Marketing — Google Ads</td>
+          <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(totales.marketing_google||0)}</td>
+        </tr>
+        <tr style="border-top:1px solid var(--border)">
+          <td style="padding:.3rem .5rem" colspan="2">🔥 Costos manuales (agua, leña, etc.)</td>
+          <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(totales.costos_manuales||0)}</td>
+        </tr>
+        <tr style="border-top:2px solid var(--border)">
+          <td style="padding:.3rem .5rem;font-weight:700;color:var(--gold)" colspan="2">Total costos</td>
+          <td style="padding:.3rem .5rem;text-align:right;font-weight:700;color:var(--gold)">${fmtMoney(costosTotales)}</td>
+        </tr>
+      </tbody>
+    </table>`;
+}
+
+async function toggleRemMovimientos(tr, idx){
+  const detailTr = document.getElementById(`rem-mov-detail-${idx}`);
+  if(!detailTr) return;
+  const isOpen = detailTr.style.display !== 'none';
+  const arrowTd = tr.querySelector('td:first-child');
+  if(isOpen){
+    detailTr.style.display = 'none';
+    if(arrowTd) arrowTd.innerHTML = arrowTd.innerHTML.replace('▼', '▶');
+    return;
+  }
+  detailTr.style.display = 'table-row';
+  if(arrowTd) arrowTd.innerHTML = arrowTd.innerHTML.replace('▶', '▼');
+  const td = detailTr.querySelector('td');
+  if(td.dataset.loaded === '1') return;
+  td.innerHTML = '<div style="padding:.5rem .8rem;color:var(--muted);font-size:.78rem">Cargando…</div>';
+  const cat1 = tr.dataset.cat1, cat2 = tr.dataset.cat2;
+  try {
+    const d = await api(`/api/admin/remuneraciones/costos-marcados-movimientos?date_from=${_remCostosRange.dFrom}&date_to=${_remCostosRange.dTo}&categoria_1=${encodeURIComponent(cat1)}&categoria_2=${encodeURIComponent(cat2)}`);
+    renderRemMovimientosDetail(td, d.movimientos || []);
+    td.dataset.loaded = '1';
+  } catch(e){
+    td.innerHTML = `<div style="padding:.5rem .8rem;color:#ef4444;font-size:.78rem">❌ ${e.message}</div>`;
+  }
+}
+
+function renderRemMovimientosDetail(td, movs){
+  if(!movs.length){
+    td.innerHTML = '<div style="padding:.5rem .8rem;color:var(--muted);font-size:.78rem">Sin movimientos en este período.</div>';
+    return;
+  }
+  td.innerHTML = `
+    <table style="width:100%;border-collapse:collapse;font-size:.78rem;background:rgba(0,0,0,.2)">
+      <thead><tr style="text-align:left;color:var(--muted)">
+        <th style="padding:.3rem .5rem .3rem 1.5rem">Fecha</th>
+        <th style="padding:.3rem .5rem">Descripción</th>
+        <th style="padding:.3rem .5rem">Observación</th>
+        <th style="padding:.3rem .5rem">Categoría 1</th>
+        <th style="padding:.3rem .5rem">Categoría 2</th>
+        <th style="padding:.3rem .5rem;text-align:right">Monto</th>
+      </tr></thead>
+      <tbody>
+        ${movs.map(m => `
+          <tr style="border-top:1px solid var(--border)">
+            <td style="padding:.3rem .5rem .3rem 1.5rem">${m.fecha}</td>
+            <td style="padding:.3rem .5rem">${escHtml(m.descripcion || '')}</td>
+            <td style="padding:.3rem .5rem;color:var(--muted)">${escHtml(m.observaciones || '')}</td>
+            <td style="padding:.3rem .5rem">${escHtml(m.categoria_1 || '')}</td>
+            <td style="padding:.3rem .5rem">${escHtml(m.categoria_2 || '')}</td>
+            <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(m.monto)}</td>
           </tr>`).join('')}
       </tbody>
     </table>`;
 }
 
+const _REM_ROLE_COLORS = {vendedor:'#60a5fa', ayudante:'#34d399', assistant_manager:'#a78bfa', manager:'#fbbf24'};
+const _REM_ROLE_LABELS = {vendedor:'Vendedor', ayudante:'Ayudante', assistant_manager:'Assistant Manager', manager:'Manager'};
+
+function renderRemBonos(data){
+  const el = document.getElementById('rem-bonos');
+  if(!el) return;
+  el.innerHTML = _buildCascadaTableHtml(data);
+}
+
+function _buildCascadaTableHtml(data){
+  // kind: 'input' (plano), 'pago' (sale dinero, rojo), 'queda' (saldo intermedio),
+  // 'total' (negrita, rojo porque es costo), 'final' (negrita, verde/rojo según signo)
+  // group: a qué rol pertenece la fila — null = no es de ningún rol (ventas/utilidad/totales)
+  const rows = [
+    ['Ventas netas', data.ventas_netas, 'input', null],
+    ['Utilidad antes de remuneraciones', data.utilidad_antes_remuneraciones, 'input', null],
+    ['Base de cálculo del vendedor', data.base_vendedor, 'queda', 'vendedor'],
+    ['Pago a vendedores', data.pago_vendedores, 'pago', 'vendedor'],
+    ['Queda tras vendedores', data.queda_tras_vendedores, 'queda', 'vendedor'],
+    ['Pago a ayudantes', data.pago_ayudantes, 'pago', 'ayudante'],
+    ['Queda tras ayudantes', data.queda_tras_ayudantes, 'queda', 'ayudante'],
+    ['Pago Assistant Manager', data.pago_assistant_manager, 'pago', 'assistant_manager'],
+    ['Base del Manager', data.base_manager, 'queda', 'manager'],
+    ['Pago Manager', data.pago_manager, 'pago', 'manager'],
+    ['Total remuneraciones', data.total_remuneraciones, 'total', null],
+    ['Queda para el dueño', data.queda_para_dueno, 'final', null],
+  ];
+  const styleFor = (kind, val) => {
+    if(kind === 'pago') return `color:var(--red)`;
+    if(kind === 'total') return `font-weight:700;color:var(--red)`;
+    if(kind === 'final') return `font-weight:700;color:${colorNum(val)}`;
+    if(kind === 'input') return `font-weight:600;color:var(--text)`;
+    return `color:var(--text)`;
+  };
+  const prefixFor = (kind) => kind === 'pago' ? '-' : '';
+  let prevGroup = null;
+  const rowsHtml = rows.map(([label, val, kind, group]) => {
+    const isNewGroup = !!group && group !== prevGroup;
+    prevGroup = group;
+    const roleColor = group ? _REM_ROLE_COLORS[group] : null;
+    const borderTop = isNewGroup ? `3px solid ${roleColor}` : '1px solid var(--border)';
+    const dot = roleColor ? `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${roleColor};margin-right:.4rem;vertical-align:middle"></span>` : '';
+    return `
+          <tr style="border-top:${borderTop}">
+            <td style="padding:.35rem .5rem;color:${roleColor || 'var(--muted)'}">${dot}${label}</td>
+            <td style="padding:.35rem .5rem;text-align:right;${styleFor(kind, val)}">${prefixFor(kind)}${fmtMoney(val)}</td>
+          </tr>`;
+  }).join('');
+  const legendHtml = Object.keys(_REM_ROLE_LABELS).map(k => `
+    <span style="display:inline-flex;align-items:center;gap:.3rem">
+      <span style="width:8px;height:8px;border-radius:2px;display:inline-block;background:${_REM_ROLE_COLORS[k]}"></span>
+      ${_REM_ROLE_LABELS[k]}
+    </span>`).join('');
+  return `
+    <table style="width:100%;border-collapse:collapse;font-size:.85rem">
+      <tbody>
+        ${rowsHtml}
+        <tr style="border-top:1px solid var(--border)">
+          <td style="padding:.35rem .5rem;color:var(--muted)">Remuneraciones como % de la utilidad</td>
+          <td style="padding:.35rem .5rem;text-align:right;color:var(--muted)">${data.remuneraciones_pct_utilidad}%</td>
+        </tr>
+      </tbody>
+    </table>
+    <div style="display:flex;gap:1rem;flex-wrap:wrap;margin-top:.7rem;font-size:.72rem;color:var(--muted)">${legendHtml}</div>`;
+}
+
+// ── Remuneraciones: sub-tabs (Reales / Simulador) ───────────────────────────
+let _remSimInitialized = false;
+
+function setRemTab(t){
+  document.querySelectorAll('.rem-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+  document.getElementById('rem-real-panel').style.display = t === 'real' ? '' : 'none';
+  document.getElementById('rem-simulador-panel').style.display = t === 'simulador' ? '' : 'none';
+  if(t === 'simulador' && !_remSimInitialized){
+    _remSimInitialized = true;
+    remSimCalc();
+  }
+}
+
+// ── Simulador de escenarios ──────────────────────────────────────────────────
+// Reutiliza EXACTAMENTE la misma fórmula y % vigentes que "Remuneraciones
+// Reales" (vía /api/admin/remuneraciones/simular → _calc_remuneraciones_cascada
+// con la config real) — solo cambian los ingresos/costos, que acá son
+// hipotéticos en vez de leídos de la BD.
+// Extraídos de la hoja "P&L simulado para evaluar escenarios PRO" → pestaña
+// "Flujo (Dueño propio normal)" de Tomás (armada con "N° de HotBoats" = 2).
+// Por pedido explícito de Tomás, los presets "2027" usan la columna 2026 de
+// esa hoja tal cual — reservas, ticket medio y marketing — sin aplicarle el
+// +10%/+20% de crecimiento que la hoja sí modela para 2027 (decisión suya,
+// no un error de lectura). Reservas además se divide por 2 porque HotBoat
+// opera con 1 bote hoy (la hoja está armada para 2). Costo por reserva y
+// comisión quedan constantes todo el año. Costos fijos: $300.000/mes normal,
+// $500.000 en enero/febrero (temporada alta) — valores reales dados por
+// Tomás, no de esta hoja.
+const _REM_SIM_PRESETS = {
+  '2026':    {reservas: 21,  ticket: 161887, marketing: 562815, costoRes: 18000, comisionPct: 3.4, fijos: 333333, manuales: 0},
+  '2027-01': {reservas: 64,  ticket: 143151, marketing: 576613, costoRes: 18000, comisionPct: 3.4, fijos: 500000, manuales: 0},
+  '2027-02': {reservas: 116, ticket: 151084, marketing: 606353, costoRes: 18000, comisionPct: 3.4, fijos: 500000, manuales: 0},
+  '2027-03': {reservas: 36,  ticket: 144640, marketing: 194759, costoRes: 18000, comisionPct: 3.4, fijos: 300000, manuales: 0},
+  '2027-04': {reservas: 36,  ticket: 168909, marketing: 728775, costoRes: 18000, comisionPct: 3.4, fijos: 300000, manuales: 0},
+  '2027-05': {reservas: 36,  ticket: 165104, marketing: 689233, costoRes: 18000, comisionPct: 3.4, fijos: 300000, manuales: 0},
+  '2027-06': {reservas: 34,  ticket: 170761, marketing: 594382, costoRes: 18000, comisionPct: 3.4, fijos: 300000, manuales: 0},
+  '2027-07': {reservas: 33,  ticket: 171692, marketing: 744195, costoRes: 18000, comisionPct: 3.4, fijos: 300000, manuales: 0},
+  '2027-08': {reservas: 17,  ticket: 163063, marketing: 462334, costoRes: 18000, comisionPct: 3.4, fijos: 300000, manuales: 0},
+  '2027-09': {reservas: 30,  ticket: 178263, marketing: 727046, costoRes: 18000, comisionPct: 3.4, fijos: 300000, manuales: 0},
+  '2027-10': {reservas: 35,  ticket: 207478, marketing: 476697, costoRes: 18000, comisionPct: 3.4, fijos: 300000, manuales: 0},
+  '2027-11': {reservas: 33,  ticket: 151423, marketing: 476697, costoRes: 18000, comisionPct: 3.4, fijos: 300000, manuales: 0},
+  '2027-12': {reservas: 34,  ticket: 171322, marketing: 476697, costoRes: 18000, comisionPct: 3.4, fijos: 300000, manuales: 0},
+};
+
+function remSimCargarPreset(key){
+  const p = _REM_SIM_PRESETS[key];
+  if(!p) return;
+  document.getElementById('rsim-reservas').value = p.reservas;
+  document.getElementById('rsim-ticket').value = p.ticket;
+  document.getElementById('rsim-marketing').value = p.marketing;
+  document.getElementById('rsim-costo-reserva').value = p.costoRes;
+  document.getElementById('rsim-comision-pct').value = p.comisionPct;
+  document.getElementById('rsim-fijos').value = p.fijos;
+  document.getElementById('rsim-manuales').value = p.manuales;
+  remSimCalc();
+}
+
+let _remSimDebounce = null;
+
+function remSimCalc(){
+  const reservas    = +document.getElementById('rsim-reservas').value || 0;
+  const ticket       = +document.getElementById('rsim-ticket').value || 0;
+  const marketing    = +document.getElementById('rsim-marketing').value || 0;
+  const costoRes     = +document.getElementById('rsim-costo-reserva').value || 0;
+  const comisionPct  = +document.getElementById('rsim-comision-pct').value || 0;
+  const fijos        = +document.getElementById('rsim-fijos').value || 0;
+  const manuales     = +document.getElementById('rsim-manuales').value || 0;
+
+  const ingresos = reservas * ticket;
+  const costoOperativo = reservas * costoRes;
+  const comision = ingresos * comisionPct / 100;
+  const costosTotales = costoOperativo + comision + marketing + fijos + manuales;
+  const utilidad = ingresos - costosTotales;
+
+  const card = (label, val, color) => `
+    <div style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:.7rem .9rem">
+      <div style="font-size:.7rem;color:var(--muted);margin-bottom:.25rem">${label}</div>
+      <div style="font-size:1.05rem;font-weight:700;color:${color||'var(--text)'}">${fmtMoney(val)}</div>
+    </div>`;
+  const kpisEl = document.getElementById('rsim-kpis');
+  if(kpisEl) kpisEl.innerHTML =
+    card('Ingresos simulados', ingresos) +
+    card('− Costos totales', -costosTotales) +
+    card('= Utilidad estimada', utilidad, utilidad>=0 ? 'var(--gold)' : '#ef4444');
+
+  clearTimeout(_remSimDebounce);
+  _remSimDebounce = setTimeout(async () => {
+    const bonosEl = document.getElementById('rsim-bonos');
+    try {
+      const data = await api(`/api/admin/remuneraciones/simular?ventas_netas=${ingresos}&utilidad_antes=${utilidad}`);
+      if(bonosEl) bonosEl.innerHTML = _buildCascadaTableHtml(data);
+    } catch(e){
+      if(bonosEl) bonosEl.innerHTML = `<div style="color:#ef4444;font-size:.8rem">❌ ${e.message}</div>`;
+    }
+  }, 250);
+}
+
 // ── Categorías de gastos ──────────────────────────────────────────────────
+function toggleRemCategoriasPanel(){
+  const body = document.getElementById('rem-categorias-body');
+  const icon = document.getElementById('rem-categorias-toggle-icon');
+  if(!body || !icon) return;
+  const isOpen = body.style.display !== 'none';
+  body.style.display = isOpen ? 'none' : 'block';
+  icon.textContent = isOpen ? '▸ Mostrar / elegir' : '▾ Ocultar';
+}
+
 async function loadRemCategorias(){
   try {
     const d = await api('/api/admin/remuneraciones/categorias');
@@ -5501,17 +5973,20 @@ async function loadRemCategorias(){
 function renderRemCategorias(){
   const el = document.getElementById('rem-categorias');
   if(!el) return;
-  const nivel1 = _remCategorias.filter(c=>c.nivel===1);
-  el.innerHTML = nivel1.map(p => {
-    const hijos = _remCategorias.filter(c=>c.nivel===2 && c.parent_id===p.id);
-    const rows = hijos.length ? hijos : [p]; // sin subcategorías → marcar el nivel 1 directo
+  const grupos = {};
+  for(const c of _remCategorias){
+    const key = c.categoria_1 || '(sin categoría 1)';
+    (grupos[key] = grupos[key] || []).push(c);
+  }
+  el.innerHTML = Object.keys(grupos).sort().map(cat1 => {
+    const hijos = grupos[cat1];
     return `
       <div style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:.6rem .7rem">
-        <div style="font-weight:700;font-size:.82rem;margin-bottom:.4rem">${p.icono||'📌'} ${escHtml(p.nombre)}</div>
-        ${rows.map(c => `
+        <div style="font-weight:700;font-size:.82rem;margin-bottom:.4rem">📌 ${escHtml(cat1)}</div>
+        ${hijos.map(c => `
           <label style="display:flex;align-items:center;gap:.45rem;font-size:.8rem;padding:.15rem 0;cursor:pointer">
             <input type="checkbox" data-cat-id="${c.id}" ${c.incluir_en_remuneraciones?'checked':''} style="accent-color:#fbbf24;width:14px;height:14px">
-            <span>${hijos.length ? escHtml(c.nombre) : '(sin subcategorías)'}</span>
+            <span>${c.categoria_2 ? escHtml(c.categoria_2) : '(sin categoría 2)'}</span>
           </label>`).join('')}
       </div>`;
   }).join('');
@@ -5531,75 +6006,498 @@ async function remSaveCategorias(){
   } catch(e){ showToast('❌ '+e.message); }
 }
 
-// ── Trabajadores ───────────────────────────────────────────────────────────
-async function loadRemWorkers(){
+async function remAgregarCategoria(){
+  const categoria_1 = document.getElementById('rem-cat-nueva-1').value.trim();
+  const categoria_2 = document.getElementById('rem-cat-nueva-2').value.trim();
+  if(!categoria_1 && !categoria_2){ showToast('❌ Completa categoría 1 o 2'); return; }
   try {
-    const d = await api('/api/admin/remuneraciones/workers');
-    _remWorkers = d.workers || [];
-    renderRemWorkers();
+    await api('/api/admin/remuneraciones/categorias', {method:'POST', body:JSON.stringify({categoria_1, categoria_2})});
+    document.getElementById('rem-cat-nueva-1').value = '';
+    document.getElementById('rem-cat-nueva-2').value = '';
+    showToast('✅ Categoría agregada');
+    await loadRemCategorias();
+    loadRemuneracionesMes();
   } catch(e){ showToast('❌ '+e.message); }
 }
 
-function renderRemWorkers(){
-  const el = document.getElementById('rem-workers');
+// ── Configuración de Roles (cascada) ────────────────────────────────────────
+const _REM_ROLES_ORDEN = [['vendedor','Vendedor'], ['ayudante','Ayudante'], ['assistant_manager','Assistant Manager'], ['manager','Manager']];
+
+async function loadRemConfig(){
+  try {
+    const d = await api('/api/admin/remuneraciones/config');
+    _remConfig = d.config;
+    renderRemConfig();
+  } catch(e){ showToast('❌ '+e.message); }
+}
+
+function renderRemConfig(){
+  const el = document.getElementById('rem-config');
+  if(!el || !_remConfig) return;
+  const c = _remConfig;
+  const selStyle = 'background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.3rem .5rem;font-size:.82rem';
+  const inputStyle = 'background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.3rem .5rem;font-size:.82rem;width:90px';
+  el.innerHTML = `
+    <div style="display:flex;gap:1.2rem;flex-wrap:wrap;margin-bottom:.9rem">
+      <div>
+        <label style="font-size:.7rem;color:var(--muted);display:block;margin-bottom:.15rem">Base de cálculo del vendedor</label>
+        <select id="rem-cfg-base-vendedor" style="${selStyle}">
+          <option value="venta" ${c.base_vendedor==='venta'?'selected':''}>Venta (ventas netas)</option>
+          <option value="utilidad" ${c.base_vendedor==='utilidad'?'selected':''}>Utilidad (antes de remuneraciones)</option>
+        </select>
+      </div>
+      <div>
+        <label style="font-size:.7rem;color:var(--muted);display:block;margin-bottom:.15rem">Cómo cobran Assistant Manager y Manager</label>
+        <select id="rem-cfg-modo-am" style="${selStyle}">
+          <option value="secuencial" ${c.modo_am_manager==='secuencial'?'selected':''}>Secuencial (Manager cobra sobre lo que queda tras AM)</option>
+          <option value="mismo_monto" ${c.modo_am_manager==='mismo_monto'?'selected':''}>Mismo monto (ambos sobre lo que queda tras ayudantes)</option>
+        </select>
+      </div>
+    </div>
+    <table style="width:100%;border-collapse:collapse;font-size:.85rem">
+      <thead><tr style="text-align:left;color:var(--muted);font-size:.72rem">
+        <th style="padding:.3rem .5rem">Rol</th><th style="padding:.3rem .5rem">N° de personas</th>
+        <th style="padding:.3rem .5rem">% del rol</th><th style="padding:.3rem .5rem">Scorecard</th>
+        <th style="padding:.3rem .5rem">Sueldo base mensual</th>
+      </tr></thead>
+      <tbody>
+        ${_REM_ROLES_ORDEN.map(([key, label]) => {
+          const r = c.roles[key] || {n_personas:0, pct:0, scorecard:1, sueldo_base:0};
+          return `
+          <tr style="border-top:1px solid var(--border)">
+            <td style="padding:.3rem .5rem;font-weight:600">${label}</td>
+            <td style="padding:.3rem .5rem"><input type="number" id="rem-cfg-${key}-n" value="${r.n_personas||0}" min="0" step="1" style="${inputStyle}"></td>
+            <td style="padding:.3rem .5rem"><input type="number" id="rem-cfg-${key}-pct" value="${r.pct||0}" min="0" max="100" step="0.5" style="${inputStyle}"></td>
+            <td style="padding:.3rem .5rem"><input type="number" id="rem-cfg-${key}-sc" value="${r.scorecard||1}" min="0" step="0.05" style="${inputStyle}"></td>
+            <td style="padding:.3rem .5rem"><input type="number" id="rem-cfg-${key}-sb" value="${r.sueldo_base||0}" min="0" step="1000" style="${inputStyle}"></td>
+          </tr>`;
+        }).join('')}
+      </tbody>
+    </table>`;
+}
+
+async function remSaveConfig(){
+  const roles = {};
+  for(const [key] of _REM_ROLES_ORDEN){
+    roles[key] = {
+      n_personas: +document.getElementById(`rem-cfg-${key}-n`).value || 0,
+      pct: +document.getElementById(`rem-cfg-${key}-pct`).value || 0,
+      scorecard: +document.getElementById(`rem-cfg-${key}-sc`).value || 1,
+      sueldo_base: +document.getElementById(`rem-cfg-${key}-sb`).value || 0,
+    };
+  }
+  const body = {
+    base_vendedor: document.getElementById('rem-cfg-base-vendedor').value,
+    modo_am_manager: document.getElementById('rem-cfg-modo-am').value,
+    roles,
+  };
+  try {
+    const d = await api('/api/admin/remuneraciones/config', {method:'PUT', body:JSON.stringify(body)});
+    _remConfig = d.config;
+    renderRemConfig();
+    showToast('✅ Configuración de roles guardada');
+    loadRemuneracionesMes();
+  } catch(e){ showToast('❌ '+e.message); }
+}
+
+// ── Trabajadores (registro real, vesting por persona) ───────────────────────
+let _remTrabajadores = [];
+
+async function loadRemTrabajadores(){
+  try {
+    const d = await api('/api/admin/remuneraciones/trabajadores');
+    _remTrabajadores = d.trabajadores || [];
+    renderRemTrabajadores();
+    renderRemPagosTrabajadorSelector();
+  } catch(e){ showToast('❌ '+e.message); }
+}
+
+function renderRemTrabajadores(){
+  const el = document.getElementById('rem-trabajadores');
   if(!el) return;
-  if(!_remWorkers.length){
+  if(!_remTrabajadores.length){
     el.innerHTML = '<div style="color:var(--muted);font-size:.82rem">Sin trabajadores — usa "+ Trabajador" para agregar el primero.</div>';
     return;
   }
-  el.innerHTML = _remWorkers.map((w, wi) => `
-    <div style="background:var(--card);border:1px solid var(--border);border-radius:10px;padding:.7rem .8rem;margin-bottom:.6rem">
-      <div style="display:flex;gap:.5rem;align-items:end;flex-wrap:wrap;margin-bottom:.5rem">
-        <div>
-          <label style="font-size:.7rem;color:var(--muted);display:block;margin-bottom:.15rem">Nombre</label>
-          <input type="text" value="${escHtml(w.nombre||'')}" oninput="_remWorkers[${wi}].nombre=this.value" style="background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.3rem .5rem;font-size:.82rem;width:140px">
-        </div>
-        <div>
-          <label style="font-size:.7rem;color:var(--muted);display:block;margin-bottom:.15rem">Sueldo base</label>
-          <input type="number" value="${w.sueldo_base||0}" min="0" step="1000" oninput="_remWorkers[${wi}].sueldo_base=+this.value||0" style="background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.3rem .5rem;font-size:.82rem;width:120px">
-        </div>
-        <button onclick="remRemoveWorker(${wi})" style="background:transparent;border:1px solid #ef4444;color:#ef4444;border-radius:6px;padding:.3rem .6rem;font-size:.75rem;cursor:pointer">Eliminar</button>
-      </div>
-      <div style="font-size:.7rem;color:var(--muted);margin-bottom:.3rem">Tramos por utilidad (desde qué utilidad mensual, qué % se bonifica)</div>
-      <div id="rem-tramos-${wi}">
-        ${(w.tramos||[]).map((t, ti) => `
-          <div style="display:flex;gap:.5rem;align-items:center;margin-bottom:.3rem">
-            <span style="font-size:.75rem;color:var(--muted)">Desde</span>
-            <input type="number" value="${t.umbral_utilidad||0}" min="0" step="10000" oninput="_remWorkers[${wi}].tramos[${ti}].umbral_utilidad=+this.value||0" style="background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.25rem .4rem;font-size:.78rem;width:110px">
-            <span style="font-size:.75rem;color:var(--muted)">→</span>
-            <input type="number" value="${t.pct_utilidad||0}" min="0" max="100" step="0.5" oninput="_remWorkers[${wi}].tramos[${ti}].pct_utilidad=+this.value||0" style="background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.25rem .4rem;font-size:.78rem;width:70px">
-            <span style="font-size:.75rem;color:var(--muted)">%</span>
-            <button onclick="remRemoveTramo(${wi},${ti})" style="background:transparent;border:none;color:#ef4444;cursor:pointer;font-size:.78rem">✕</button>
-          </div>`).join('')}
-      </div>
-      <button onclick="remAddTramo(${wi})" style="background:transparent;border:1px dashed var(--border);color:var(--muted);border-radius:6px;padding:.25rem .6rem;font-size:.75rem;cursor:pointer">+ tramo</button>
-    </div>`).join('');
+  const inputStyle = 'background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.3rem .5rem;font-size:.8rem';
+  el.innerHTML = `
+    <table style="width:100%;border-collapse:collapse;font-size:.85rem">
+      <thead><tr style="text-align:left;color:var(--muted);font-size:.72rem">
+        <th style="padding:.3rem .5rem">Nombre</th><th style="padding:.3rem .5rem">Rol</th>
+        <th style="padding:.3rem .5rem">Fecha Ingreso</th><th style="padding:.3rem .5rem">Fecha Salida</th>
+        <th style="padding:.3rem .5rem">Activo</th><th></th>
+      </tr></thead>
+      <tbody>
+        ${_remTrabajadores.map((t, i) => `
+          <tr style="border-top:1px solid var(--border)">
+            <td style="padding:.3rem .5rem"><input type="text" id="rem-trab-${i}-nombre" value="${escHtml(t.nombre)}" style="${inputStyle};width:140px"></td>
+            <td style="padding:.3rem .5rem">
+              <select id="rem-trab-${i}-rol" style="${inputStyle}">
+                ${_REM_ROLES_ORDEN.map(([key,label]) => `<option value="${key}" ${t.rol===key?'selected':''}>${label}</option>`).join('')}
+              </select>
+            </td>
+            <td style="padding:.3rem .5rem"><input type="date" id="rem-trab-${i}-ingreso" value="${t.fecha_ingreso||''}" style="${inputStyle}"></td>
+            <td style="padding:.3rem .5rem"><input type="date" id="rem-trab-${i}-salida" value="${t.fecha_salida||''}" style="${inputStyle}"></td>
+            <td style="padding:.3rem .5rem;text-align:center"><input type="checkbox" id="rem-trab-${i}-activo" ${t.activo?'checked':''} style="accent-color:#fbbf24;width:16px;height:16px"></td>
+            <td style="padding:.3rem .5rem"><button onclick="remGuardarTrabajador(${i})" style="background:var(--gold);border:none;color:#1a1a1a;border-radius:6px;padding:.25rem .6rem;font-size:.72rem;font-weight:700;cursor:pointer">Guardar</button></td>
+          </tr>`).join('')}
+      </tbody>
+    </table>`;
 }
 
-function remAddWorker(){
-  _remWorkers.push({id:null, nombre:'', sueldo_base:0, tramos:[{umbral_utilidad:0, pct_utilidad:0}]});
-  renderRemWorkers();
+function remAddTrabajador(){
+  _remTrabajadores.push({id:null, nombre:'', rol:'vendedor', fecha_ingreso:new Date().toISOString().slice(0,10), fecha_salida:null, activo:true});
+  renderRemTrabajadores();
 }
-function remRemoveWorker(wi){
-  _remWorkers.splice(wi,1);
-  renderRemWorkers();
-}
-function remAddTramo(wi){
-  _remWorkers[wi].tramos.push({umbral_utilidad:0, pct_utilidad:0});
-  renderRemWorkers();
-}
-function remRemoveTramo(wi, ti){
-  _remWorkers[wi].tramos.splice(ti,1);
-  renderRemWorkers();
-}
-async function remSaveWorkers(){
+
+async function remGuardarTrabajador(i){
+  const t = _remTrabajadores[i];
+  const body = {
+    nombre: document.getElementById(`rem-trab-${i}-nombre`).value.trim(),
+    rol: document.getElementById(`rem-trab-${i}-rol`).value,
+    fecha_ingreso: document.getElementById(`rem-trab-${i}-ingreso`).value,
+    fecha_salida: document.getElementById(`rem-trab-${i}-salida`).value || null,
+    activo: document.getElementById(`rem-trab-${i}-activo`).checked,
+  };
+  if(!body.nombre || !body.fecha_ingreso){ showToast('❌ Nombre y fecha de ingreso son requeridos'); return; }
   try {
-    const body = {workers: _remWorkers.map(w=>({id:w.id, nombre:w.nombre, sueldo_base:w.sueldo_base, tramos:w.tramos}))};
-    const d = await api('/api/admin/remuneraciones/workers', {method:'PUT', body:JSON.stringify(body)});
-    _remWorkers = d.workers || [];
-    renderRemWorkers();
-    showToast('✅ Trabajadores guardados');
-    loadRemuneracionesMes();
+    if(t.id){
+      await api(`/api/admin/remuneraciones/trabajadores/${t.id}`, {method:'PUT', body:JSON.stringify(body)});
+    } else {
+      await api('/api/admin/remuneraciones/trabajadores', {method:'POST', body:JSON.stringify(body)});
+    }
+    showToast('✅ Trabajador guardado');
+    await loadRemTrabajadores();
+  } catch(e){ showToast('❌ '+e.message); }
+}
+
+// ── Pagos y Vesting ──────────────────────────────────────────────────────────
+function renderRemPagosTrabajadorSelector(){
+  const sel = document.getElementById('rem-pagos-trabajador');
+  if(!sel) return;
+  const prev = sel.value;
+  sel.innerHTML = _remTrabajadores
+    .filter(t => t.id)
+    .map(t => `<option value="${t.id}">${escHtml(t.nombre)}${t.activo?'':' (inactivo)'}</option>`).join('');
+  if(prev && [...sel.options].some(o => o.value === prev)) sel.value = prev;
+  if(sel.value) loadRemPagosResumen();
+}
+
+async function loadRemPagosResumen(){
+  const sel = document.getElementById('rem-pagos-trabajador');
+  const el = document.getElementById('rem-pagos-resumen');
+  if(!sel || !sel.value || !el) return;
+  try {
+    const d = await api(`/api/admin/remuneraciones/pagos-resumen?trabajador_id=${sel.value}`);
+    renderRemPagosResumen(d);
+  } catch(e){ showToast('❌ '+e.message); }
+}
+
+// ── Saldo pendiente — todos los trabajadores ────────────────────────────────
+async function loadRemPagosTodos(){
+  const el = document.getElementById('rem-pagos-todos');
+  if(!el) return;
+  el.innerHTML = '<div style="color:var(--muted);font-size:.8rem">Cargando…</div>';
+  try {
+    const d = await api('/api/admin/remuneraciones/pagos-resumen-todos');
+    const trabajadores = d.trabajadores || [];
+    if(!trabajadores.length){
+      el.innerHTML = '<div style="color:var(--muted);font-size:.8rem">Sin trabajadores registrados.</div>';
+      return;
+    }
+    const rolLabel = {vendedor:'Vendedor', ayudante:'Ayudante', assistant_manager:'Assistant Manager', manager:'Manager'};
+    el.innerHTML = `
+      <table style="width:100%;border-collapse:collapse;font-size:.85rem">
+        <thead><tr style="text-align:left;color:var(--muted);font-size:.72rem">
+          <th style="padding:.3rem .5rem">Trabajador</th><th style="padding:.3rem .5rem">Rol</th>
+          <th style="padding:.3rem .5rem;text-align:right">Total debido</th>
+          <th style="padding:.3rem .5rem;text-align:right">Pagado real</th>
+          <th style="padding:.3rem .5rem;text-align:right">Diferido pendiente</th>
+          <th style="padding:.3rem .5rem;text-align:right">Saldo pendiente</th>
+        </tr></thead>
+        <tbody>
+          ${trabajadores.map(t => `
+            <tr style="border-top:1px solid var(--border);${t.activo?'':'opacity:.55'}">
+              <td style="padding:.3rem .5rem">${escHtml(t.nombre)}${t.activo?'':' (inactivo)'}</td>
+              <td style="padding:.3rem .5rem;color:var(--muted)">${rolLabel[t.rol]||t.rol}</td>
+              <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(t.total_debido)}</td>
+              <td style="padding:.3rem .5rem;text-align:right;color:var(--muted)">${fmtMoney(t.pagado_real)}</td>
+              <td style="padding:.3rem .5rem;text-align:right;color:var(--muted)">${fmtMoney(t.diferido_pendiente)}</td>
+              <td style="padding:.3rem .5rem;text-align:right;font-weight:700;color:${t.saldo_pendiente>0?'#ef4444':'var(--muted)'}">${fmtMoney(t.saldo_pendiente)}</td>
+            </tr>`).join('')}
+          <tr style="border-top:2px solid var(--border)">
+            <td style="padding:.3rem .5rem;font-weight:700" colspan="5">Total a pagar (todos)</td>
+            <td style="padding:.3rem .5rem;text-align:right;font-weight:700;color:var(--gold)">${fmtMoney(trabajadores.reduce((s,t)=>s+t.saldo_pendiente,0))}</td>
+          </tr>
+        </tbody>
+      </table>`;
+  } catch(e){ el.innerHTML = `<div style="color:#ef4444;font-size:.8rem">❌ ${e.message}</div>`; }
+}
+
+// ── Proyección de pagos por mes (histograma) ────────────────────────────────
+const _REM_CHART_COLORS = ['#fbbf24','#60a5fa','#34d399','#f472b6','#a78bfa','#f87171','#38bdf8','#fb923c'];
+let _remProyeccionData = null;
+
+async function loadRemPagosProyeccion(){
+  try {
+    const d = await api('/api/admin/remuneraciones/pagos-proyeccion');
+    _remProyeccionData = d;
+    renderRemPagosChart();
+  } catch(e){ showToast('❌ '+e.message); }
+}
+
+function _hexToRgba(hex, alpha){
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n>>16)&255},${(n>>8)&255},${n&255},${alpha})`;
+}
+
+function renderRemPagosChart(){
+  const canvas = document.getElementById('rem-pagos-chart');
+  const legendEl = document.getElementById('rem-pagos-chart-legend');
+  if(!canvas || !_remProyeccionData) return;
+  const { meses, series, mes_actual } = _remProyeccionData;
+  const activos = (series||[]).filter(s => s.sueldo.some(v => v > 0) || s.bono.some(v => v > 0));
+  if(legendEl){
+    legendEl.innerHTML = activos.map((s, i) => `
+      <span style="display:inline-flex;align-items:center;gap:.3rem">
+        <span style="width:9px;height:9px;border-radius:2px;display:inline-block;background:${_REM_CHART_COLORS[i % _REM_CHART_COLORS.length]}"></span>
+        ${escHtml(s.nombre)}${s.activo?'':' (inactivo)'}
+      </span>`).join('') + `
+      <span style="color:var(--muted);margin-left:.6rem">▮ sólido = sueldo base &nbsp; ▯ translúcido = bono/avance &nbsp; meses futuros con rayas = proyectado</span>`;
+  }
+  if(!meses || !meses.length || !activos.length){
+    canvas.getContext('2d').clearRect(0,0,canvas.width,canvas.height);
+    if(legendEl) legendEl.innerHTML = '<span style="color:var(--muted)">Sin pagos calculados todavía — usa "🔄 Recalcular" en Pagos y Vesting.</span>';
+    return;
+  }
+
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.offsetWidth || 600;
+  const H = 220;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, W, H);
+
+  const pad = { top: 14, right: 14, bottom: 28, left: 70 };
+  const cW = W - pad.left - pad.right;
+  const cH = H - pad.top - pad.bottom;
+
+  const totalMes = (mi) => activos.reduce((s, ser) => s + (ser.sueldo[mi]||0) + (ser.bono[mi]||0), 0);
+  const maxV = Math.max(1, ...meses.map((_, mi) => totalMes(mi)));
+  const yTicks = 4;
+  ctx.font = '10px sans-serif'; ctx.textAlign = 'right';
+  for(let i = 0; i <= yTicks; i++){
+    const v = maxV * i / yTicks;
+    const py = pad.top + (1 - v / (maxV||1)) * cH;
+    ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(pad.left, py); ctx.lineTo(pad.left + cW, py); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,.32)';
+    ctx.fillText(fmtMoney(Math.round(v)), pad.left - 6, py + 3.5);
+  }
+
+  const n = meses.length;
+  const groupW = cW / n;
+  const barGap = 2;
+  const barW = Math.max(2, (groupW - 8) / activos.length - barGap);
+
+  meses.forEach((mes, mi) => {
+    const gx = pad.left + mi * groupW + 4;
+    const esFuturo = mes_actual && mes > mes_actual;
+    activos.forEach((ser, si) => {
+      const sueldo = ser.sueldo[mi] || 0;
+      const bono = ser.bono[mi] || 0;
+      if(sueldo <= 0 && bono <= 0) return;
+      const color = _REM_CHART_COLORS[si % _REM_CHART_COLORS.length];
+      const bx = gx + si * (barW + barGap);
+      // capa inferior: sueldo base (sólido, o con rayas si es un mes proyectado a futuro)
+      if(sueldo > 0){
+        const bh = (sueldo / (maxV||1)) * cH;
+        const by = pad.top + cH - bh;
+        ctx.fillStyle = esFuturo ? _hexToRgba(color, .45) : color;
+        ctx.fillRect(bx, by, barW, bh);
+        if(esFuturo){
+          ctx.strokeStyle = _hexToRgba(color, .8); ctx.lineWidth = 1; ctx.setLineDash([3,2]);
+          ctx.strokeRect(bx+.5, by+.5, barW-1, bh-1);
+          ctx.setLineDash([]);
+        }
+      }
+      // capa superior: bono — traslúcido, apilado justo encima del sueldo, con una
+      // línea nítida en el límite ("hasta dónde llega el sueldo, de ahí arriba el bono")
+      if(bono > 0){
+        const bhSueldo = (sueldo / (maxV||1)) * cH;
+        const bhBono = (bono / (maxV||1)) * cH;
+        const byBase = pad.top + cH - bhSueldo;
+        const byTop = byBase - bhBono;
+        ctx.fillStyle = _hexToRgba(color, .45);
+        ctx.fillRect(bx, byTop, barW, bhBono);
+        if(sueldo > 0){
+          ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(bx, byBase); ctx.lineTo(bx+barW, byBase); ctx.stroke();
+        }
+      }
+    });
+    ctx.fillStyle = 'rgba(255,255,255,.4)'; ctx.font = '9px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(mes, gx + groupW/2 - 4, pad.top + cH + 16);
+  });
+}
+
+window.addEventListener('resize', () => { if(_remProyeccionData) renderRemPagosChart(); });
+
+let _remPagosLastData = null;
+let _remPagosAbiertos = new Set();
+
+function remTogglePeriodo(periodo){
+  if(_remPagosAbiertos.has(periodo)) _remPagosAbiertos.delete(periodo);
+  else _remPagosAbiertos.add(periodo);
+  if(_remPagosLastData) renderRemPagosResumen(_remPagosLastData);
+}
+
+function _renderDetalleMeses(detalleMeses, colspan){
+  if(!detalleMeses || !detalleMeses.length){
+    return `<tr><td colspan="${colspan}" style="padding:.4rem 1.2rem;color:var(--muted);font-size:.76rem">Sin desglose disponible.</td></tr>`;
+  }
+  return `<tr><td colspan="${colspan}" style="padding:.5rem 1.2rem;background:rgba(255,255,255,.02)">
+    <table style="width:100%;border-collapse:collapse;font-size:.76rem">
+      <thead><tr style="text-align:left;color:var(--muted)">
+        <th style="padding:.25rem .4rem">Mes</th><th style="padding:.25rem .4rem;text-align:right">Ingresos (PNL, s/IVA)</th>
+        <th style="padding:.25rem .4rem;text-align:right">Costos Marcados</th><th style="padding:.25rem .4rem;text-align:right">Marketing</th>
+        <th style="padding:.25rem .4rem;text-align:right">Ajustes Manuales</th><th style="padding:.25rem .4rem;text-align:right">Utilidad Estimada</th>
+        <th style="padding:.25rem .4rem;text-align:right">Pago del Rol</th>
+      </tr></thead>
+      <tbody>
+        ${detalleMeses.map(m => `
+          <tr style="border-top:1px solid var(--border)">
+            <td style="padding:.25rem .4rem;font-weight:600">${m.mes}</td>
+            <td style="padding:.25rem .4rem;text-align:right">${fmtMoney(m.ingresos)}</td>
+            <td style="padding:.25rem .4rem;text-align:right;color:var(--red)">-${fmtMoney(m.costos_marcados)}</td>
+            <td style="padding:.25rem .4rem;text-align:right;color:var(--red)">-${fmtMoney(m.marketing)}</td>
+            <td style="padding:.25rem .4rem;text-align:right;color:var(--red)">-${fmtMoney(m.costos_manuales)}</td>
+            <td style="padding:.25rem .4rem;text-align:right;font-weight:700">${fmtMoney(m.utilidad_estimada)}</td>
+            <td style="padding:.25rem .4rem;text-align:right;color:var(--gold)">${m.pago_rol!=null?fmtMoney(m.pago_rol):'—'}</td>
+          </tr>
+          ${(m.semanas||[]).length ? `
+          <tr>
+            <td colspan="7" style="padding:.2rem .4rem .4rem 1.4rem">
+              <table style="width:100%;border-collapse:collapse;font-size:.72rem;color:var(--muted)">
+                <thead><tr style="text-align:left">
+                  <th style="padding:.2rem .4rem">Semana</th><th style="padding:.2rem .4rem;text-align:right">Ingresos</th>
+                  <th style="padding:.2rem .4rem;text-align:right">Costos Marcados</th><th style="padding:.2rem .4rem;text-align:right">Marketing</th>
+                  <th style="padding:.2rem .4rem;text-align:right">Utilidad Parcial</th>
+                </tr></thead>
+                <tbody>
+                  ${m.semanas.map(s => `
+                    <tr style="border-top:1px solid var(--border)">
+                      <td style="padding:.2rem .4rem">${s.semana_inicio} → ${s.semana_fin}</td>
+                      <td style="padding:.2rem .4rem;text-align:right">${fmtMoney(s.ingresos)}</td>
+                      <td style="padding:.2rem .4rem;text-align:right">-${fmtMoney(s.costos_marcados)}</td>
+                      <td style="padding:.2rem .4rem;text-align:right">-${fmtMoney(s.marketing)}</td>
+                      <td style="padding:.2rem .4rem;text-align:right">${fmtMoney(s.utilidad_parcial)}</td>
+                    </tr>`).join('')}
+                </tbody>
+              </table>
+            </td>
+          </tr>` : ''}
+        `).join('')}
+      </tbody>
+    </table>
+  </td></tr>`;
+}
+
+function renderRemPagosResumen(data){
+  const el = document.getElementById('rem-pagos-resumen');
+  if(!el) return;
+  _remPagosLastData = data;
+  if(!data.periodos || !data.periodos.length){
+    el.innerHTML = '<div style="color:var(--muted);font-size:.82rem">Sin períodos calculados todavía — usa "🔄 Recalcular".</div>';
+    return;
+  }
+  const esTrimestral = ['manager','assistant_manager'].includes(data.trabajador.rol);
+  const abierta = (p) => _remPagosAbiertos.has(p.periodo);
+  if(esTrimestral){
+    el.innerHTML = `
+      <table style="width:100%;border-collapse:collapse;font-size:.82rem">
+        <thead><tr style="text-align:left;color:var(--muted);font-size:.7rem">
+          <th style="padding:.3rem .4rem"></th><th style="padding:.3rem .4rem">Trimestre</th><th style="padding:.3rem .4rem;text-align:right">Total Trimestre</th>
+          <th style="padding:.3rem .4rem;text-align:right">Sueldo Pagado</th><th style="padding:.3rem .4rem;text-align:right">Bono</th>
+          <th style="padding:.3rem .4rem;text-align:right">2/3 Instantáneo</th><th style="padding:.3rem .4rem;text-align:right">1/3 Diferido</th>
+          <th style="padding:.3rem .4rem">Fecha Diferido</th><th style="padding:.3rem .4rem">Estado</th>
+          <th style="padding:.3rem .4rem;text-align:right">Pagado Real</th><th style="padding:.3rem .4rem;text-align:right">Saldo</th>
+        </tr></thead>
+        <tbody>
+          ${data.periodos.map(p => `
+            <tr style="border-top:1px solid var(--border);cursor:pointer" onclick="remTogglePeriodo('${p.periodo}')" title="Clic para ver el desglose por mes y semana">
+              <td style="padding:.3rem .2rem;color:var(--muted)">${abierta(p)?'▼':'▶'}</td>
+              <td style="padding:.3rem .4rem;font-weight:600">${p.periodo}</td>
+              <td style="padding:.3rem .4rem;text-align:right;text-decoration:underline dotted">${fmtMoney(p.total_trimestre)}</td>
+              <td style="padding:.3rem .4rem;text-align:right;color:var(--muted)">${fmtMoney(p.sueldo_pagado_trimestre)}</td>
+              <td style="padding:.3rem .4rem;text-align:right">${fmtMoney(p.bono_trimestre)}</td>
+              <td style="padding:.3rem .4rem;text-align:right">${fmtMoney(p.pago_instantaneo)}</td>
+              <td style="padding:.3rem .4rem;text-align:right">${fmtMoney(p.pago_diferido)}</td>
+              <td style="padding:.3rem .4rem">${p.fecha_pago_diferido}</td>
+              <td style="padding:.3rem .4rem;color:${p.estado_diferido==='perdido'?'#ef4444':'var(--muted)'}">${p.estado_diferido}</td>
+              <td style="padding:.3rem .4rem;text-align:right;color:var(--gold)">${fmtMoney(p.pagado_real)}</td>
+              <td style="padding:.3rem .4rem;text-align:right;font-weight:700;color:${p.saldo_pendiente>0?'#ef4444':'var(--muted)'}">${fmtMoney(p.saldo_pendiente)}</td>
+            </tr>
+            ${abierta(p) ? _renderDetalleMeses(p.detalle_meses, 11) : ''}`).join('')}
+        </tbody>
+      </table>`;
+  } else {
+    el.innerHTML = `
+      <table style="width:100%;border-collapse:collapse;font-size:.82rem">
+        <thead><tr style="text-align:left;color:var(--muted);font-size:.7rem">
+          <th style="padding:.3rem .4rem"></th><th style="padding:.3rem .4rem">Mes</th><th style="padding:.3rem .4rem;text-align:right">Avance (2/3)</th>
+          <th style="padding:.3rem .4rem;text-align:right">Final Recalculado</th><th style="padding:.3rem .4rem;text-align:right">Liquidación</th>
+          <th style="padding:.3rem .4rem;text-align:right">Pagado Real</th><th style="padding:.3rem .4rem;text-align:right">Saldo</th>
+        </tr></thead>
+        <tbody>
+          ${data.periodos.map(p => `
+            <tr style="border-top:1px solid var(--border);cursor:pointer" onclick="remTogglePeriodo('${p.periodo}')" title="Clic para ver el desglose por semana">
+              <td style="padding:.3rem .2rem;color:var(--muted)">${abierta(p)?'▼':'▶'}</td>
+              <td style="padding:.3rem .4rem;font-weight:600">${p.periodo}</td>
+              <td style="padding:.3rem .4rem;text-align:right">${fmtMoney(p.estimado_avance)}</td>
+              <td style="padding:.3rem .4rem;text-align:right">${p.final_recalculado!=null?fmtMoney(p.final_recalculado):'—'}</td>
+              <td style="padding:.3rem .4rem;text-align:right">${p.liquidacion!=null?fmtMoney(p.liquidacion):'—'}</td>
+              <td style="padding:.3rem .4rem;text-align:right;color:var(--gold)">${fmtMoney(p.pagado_real)}</td>
+              <td style="padding:.3rem .4rem;text-align:right;font-weight:700;color:${p.saldo_pendiente>0?'#ef4444':'var(--muted)'}">${fmtMoney(p.saldo_pendiente)}</td>
+            </tr>
+            ${abierta(p) ? _renderDetalleMeses(p.detalle_meses, 7) : ''}`).join('')}
+        </tbody>
+      </table>`;
+  }
+}
+
+async function remRecalcularPagos(){
+  try {
+    const d = await api('/api/admin/remuneraciones/pagos-recalcular', {method:'POST'});
+    showToast(`✅ Recalculado (${d.periodos_actualizados} períodos)`);
+    loadRemPagosResumen();
+    loadRemPagosTodos();
+    loadRemPagosProyeccion();
+  } catch(e){ showToast('❌ '+e.message); }
+}
+
+// ── Costos fijos esperados cada mes (agua, leña) — aviso en rojo si faltan ──
+let _remCostosFijosEsperados = ['Agua', 'Leña'];
+
+async function loadRemCostosFijosEsperados(){
+  try {
+    const d = await api('/api/admin/remuneraciones/costos-fijos-esperados');
+    _remCostosFijosEsperados = d.conceptos || [];
+  } catch(e){ /* mantiene el default */ }
+  const input = document.getElementById('rem-costos-esperados-input');
+  if(input) input.value = _remCostosFijosEsperados.join(', ');
+}
+
+async function remGuardarCostosFijosEsperados(){
+  const raw = document.getElementById('rem-costos-esperados-input').value;
+  const conceptos = raw.split(',').map(s => s.trim()).filter(Boolean);
+  try {
+    await api('/api/admin/remuneraciones/costos-fijos-esperados', {method:'PUT', body:JSON.stringify({conceptos})});
+    _remCostosFijosEsperados = conceptos;
+    showToast('✅ Guardado');
+    const y = +document.getElementById('rem-year').value;
+    loadRemManuales(y);
   } catch(e){ showToast('❌ '+e.message); }
 }
 
@@ -5610,6 +6508,19 @@ async function loadRemManuales(year){
   try {
     const d = await api(`/api/admin/remuneraciones/costos-manuales?year=${year}`);
     const costos = d.costos || [];
+
+    const faltantesEl = document.getElementById('rem-manuales-faltantes');
+    if(faltantesEl){
+      const mSel = +document.getElementById('rem-month').value;
+      const mesActual = `${year}-${String(mSel).padStart(2,'0')}-01`;
+      const presentes = new Set(costos.filter(c => c.mes === mesActual).map(c => c.concepto.trim().toLowerCase()));
+      const faltantes = _remCostosFijosEsperados.filter(c => !presentes.has(c.trim().toLowerCase()));
+      faltantesEl.innerHTML = faltantes.length ? `
+        <div style="background:rgba(239,68,68,.1);border:1px solid #ef4444;border-radius:8px;padding:.5rem .7rem;margin-bottom:.8rem;font-size:.8rem;color:#ef4444">
+          ⚠️ Falta registrar este mes (${mesActual.slice(0,7)}): ${faltantes.map(f => `<strong>${escHtml(f)}</strong>`).join(', ')}
+        </div>` : '';
+    }
+
     if(!costos.length){
       el.innerHTML = '<div style="color:var(--muted);font-size:.8rem">Sin costos manuales registrados en '+year+'.</div>';
       return;
@@ -6395,7 +7306,7 @@ async function openModal(id){
       </div>
       <div class="form-group" style="margin-bottom:.8rem"><label>Categoria cliente</label>
         ${(()=>{
-          const CATS=['Familia','Pareja','Grupo de Parejas','Grupo de amigas','Grupo de Amigos','Pareja de amigos','Otro'];
+          const CATS=['Familia','Pareja','Grupo de Parejas','Grupo de amigas','Grupo de Amigos','Pareja de amigos','Empresa','Otro'];
           const cur = r.categoria_clientes||'';
           const isOtro = cur && !CATS.slice(0,-1).includes(cur);
           const selVal = isOtro ? 'Otro' : cur;
@@ -6435,6 +7346,18 @@ async function openModal(id){
             style="display:${normalSaved.includes('Otro')?'block':'none'};margin-top:.3rem">
           <input type="hidden" id="e-quien_atendio" value="${r.quien_atendio||''}">`;
         })()}
+      </div>
+      <div class="form-group" style="margin-bottom:.8rem">
+        <label style="font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.4rem">
+          🎥 ¿Se envió el video?
+        </label>
+        <select id="e-video_estado"
+          style="width:100%;background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.45rem .7rem;font-size:.83rem;outline:none">
+          <option value=""${!r.video_estado?' selected':''}>— pendiente de marcar —</option>
+          <option value="no_necesario"${r.video_estado==='no_necesario'?' selected':''}>No es necesario</option>
+          <option value="enviado"${r.video_estado==='enviado'?' selected':''}>Se enviaron los videos</option>
+          <option value="enviado_editado"${r.video_estado==='enviado_editado'?' selected':''}>Se enviaron los videos y el video editado</option>
+        </select>
       </div>
       <div class="form-group" style="margin-bottom:.8rem">
         <label>Observaciones del admin</label>
@@ -7237,6 +8160,7 @@ async function saveModal(id){
     como_supieron:g('e-como_supieron'), clima_del_dia:g('e-clima_del_dia'),
     categoria_clientes:g('e-categoria_clientes'), tipo_clientes:g('e-tipo_clientes'),
     quien_atendio:(g('e-quien_atendio')||'').trim(),
+    video_estado: g('e-video_estado')||null,
     medio_contacto:g('e-medio_contacto')||null,
     has_flex:hasFlex,
     flex_amount:flexAmt,
@@ -7268,7 +8192,7 @@ async function saveModal(id){
   body.coupon_code = _appliedCoupon ? _appliedCoupon.code : null;
   body.coupon_discount = _appliedCoupon ? (_appliedCoupon.discount_amount || 0) : 0;
   // Remove nulls/empty strings but keep jsonb fields
-  const keepAlways = new Set(['extras_json','descuentos','pagos','quien_atendio','ciudad_origen','fecha','hora','coupon_code','coupon_discount','boletado','incluir_en_utilidad','propina_monto','propina_metodo_pago']);
+  const keepAlways = new Set(['extras_json','descuentos','pagos','quien_atendio','ciudad_origen','fecha','hora','coupon_code','coupon_discount','boletado','incluir_en_utilidad','propina_monto','propina_metodo_pago','video_estado']);
   Object.keys(body).forEach(k=>{ if(!keepAlways.has(k)&&(body[k]===''||body[k]===null)) delete body[k]; });
   try{
     await api(`/api/admin/reservas/${id}`,{method:'PUT',body:JSON.stringify(body)});
@@ -12962,6 +13886,8 @@ document.addEventListener('DOMContentLoaded', () => {
 .fin-tab.active{color:var(--gold);border-bottom-color:var(--gold)}
 .gastos-tab{background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);padding:.55rem 1.1rem;cursor:pointer;font-size:.85rem;font-weight:600;transition:all .15s}
 .gastos-tab.active{color:var(--gold);border-bottom-color:var(--gold)}
+.rem-tab{background:none;border:none;border-bottom:2px solid transparent;color:var(--muted);padding:.55rem 1.1rem;cursor:pointer;font-size:.85rem;font-weight:600;transition:all .15s}
+.rem-tab.active{color:var(--gold);border-bottom-color:var(--gold)}
 .fin-kpi{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:.9rem 1rem}
 .fin-kpi .fk-label{font-size:.72rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.3rem}
 .fin-kpi .fk-value{font-size:1.25rem;font-weight:700;color:var(--text)}
@@ -12987,6 +13913,7 @@ let _finLastPnl = null;      // { data, view, totals, date_from, date_to }
 let _finLastCf = null;       // { data, view, date_from, date_to, opening_balance }
 let _finLastCfMethods = null; // { date_from, date_to, totals, data }
 let _finLastForecast = null; // array from /forecast
+let _finShowRoles = false; // toggles the 4 "Pago por rol" columns in the P&L table
 
 function fmtClp(n){
   const v = Math.round(Number(n)||0);
@@ -13328,13 +14255,17 @@ function _pnlRowTds(row, sm){
     <td style="${p};text-align:right;color:var(--red)">-${fmtClp(v('marketing_meta'))}</td>
     <td style="${p};text-align:right;color:var(--red)">-${fmtClp(v('marketing_google'))}</td>
     <td style="${p};text-align:right;font-weight:600;color:${colorNum(row.resultado)}">${fmtClp(row.resultado)}</td>
-    <td style="${p};text-align:center;color:${colorNum(margin)}">${margin}%</td>`;
+    <td style="${p};text-align:center;color:${colorNum(margin)}">${margin}%</td>
+    <td class="fin-role-col" style="display:${_finShowRoles?'':'none'};${p};text-align:right;color:var(--muted)">${fmtClp(row.pago_vendedor||0)}</td>
+    <td class="fin-role-col" style="display:${_finShowRoles?'':'none'};${p};text-align:right;color:var(--muted)">${fmtClp(row.pago_ayudante||0)}</td>
+    <td class="fin-role-col" style="display:${_finShowRoles?'':'none'};${p};text-align:right;color:var(--muted)">${fmtClp(row.pago_assistant_manager||0)}</td>
+    <td class="fin-role-col" style="display:${_finShowRoles?'':'none'};${p};text-align:right;color:var(--muted)">${fmtClp(row.pago_manager||0)}</td>`;
 }
 
 function renderPnlTable(data, view, totals){
   const tbody = document.getElementById('fin-pnl-tbody');
   const tfoot = document.getElementById('fin-pnl-tfoot');
-  const COLSP = 19;
+  const COLSP = 23;
   tbody.innerHTML = '';
 
   data.forEach((row, idx) => {
@@ -13349,7 +14280,7 @@ function renderPnlTable(data, view, totals){
     tr.style.borderTop = '1px solid var(--border)';
     if(hasDetail) tr.setAttribute('onclick', `togglePnlDetail('${detailId}')`);
     tr.innerHTML = `
-      <td style="padding:.55rem .7rem;color:var(--text)">${hasDetail?'▶ ':''}<strong>${label}</strong></td>
+      <td style="padding:.55rem .7rem;color:var(--text);white-space:nowrap;font-size:.72rem">${hasDetail?'▶ ':''}<strong>${label}</strong></td>
       ${_pnlRowTds(row, false)}`;
     tbody.appendChild(tr);
 
@@ -13391,6 +14322,10 @@ function renderPnlTable(data, view, totals){
       <td style="padding:.5rem .4rem;text-align:right;color:var(--red)">-${fmtClp(tv('marketing_google'))}</td>
       <td style="padding:.5rem .4rem;text-align:right;color:${colorNum(t.resultado)}">${fmtClp(t.resultado)}</td>
       <td style="padding:.5rem .4rem;text-align:center;color:${colorNum(margin)}">${margin}%</td>
+      <td class="fin-role-col" style="display:${_finShowRoles?'':'none'};padding:.5rem .4rem;text-align:right;color:var(--muted)">${fmtClp(tv('pago_vendedor'))}</td>
+      <td class="fin-role-col" style="display:${_finShowRoles?'':'none'};padding:.5rem .4rem;text-align:right;color:var(--muted)">${fmtClp(tv('pago_ayudante'))}</td>
+      <td class="fin-role-col" style="display:${_finShowRoles?'':'none'};padding:.5rem .4rem;text-align:right;color:var(--muted)">${fmtClp(tv('pago_assistant_manager'))}</td>
+      <td class="fin-role-col" style="display:${_finShowRoles?'':'none'};padding:.5rem .4rem;text-align:right;color:var(--muted)">${fmtClp(tv('pago_manager'))}</td>
     </tr>`;
   }
 }
@@ -13407,6 +14342,15 @@ function togglePnlDetail(id){
     const first = prevTr.querySelector('td:first-child');
     if(first) first.innerHTML = first.innerHTML.replace(/[▶▼] /, (!isOpen?'▼ ':'▶ '));
   }
+}
+
+function toggleFinRoles(){
+  _finShowRoles = !_finShowRoles;
+  document.querySelectorAll('#fin-pnl-table .fin-role-col').forEach(el => {
+    el.style.display = _finShowRoles ? '' : 'none';
+  });
+  const btn = document.getElementById('fin-roles-toggle-btn');
+  if(btn) btn.textContent = _finShowRoles ? '👥 Pago por rol ▼' : '👥 Pago por rol ▶';
 }
 
 // ── Zone breakdowns ───────────────────────────────────────────
@@ -13959,7 +14903,7 @@ function renderCfTable(data, view){
     tr.style.borderTop = '1px solid var(--border)';
     if(hasDetail) tr.setAttribute('onclick', `toggleCfDetail('${detailId}')`);
     tr.innerHTML = `
-      <td style="padding:.55rem .7rem">${hasDetail?'▶ ':''}<strong>${label}</strong></td>
+      <td style="padding:.55rem .7rem;white-space:nowrap;font-size:.72rem">${hasDetail?'▶ ':''}<strong>${label}</strong></td>
       <td style="padding:.55rem .45rem;text-align:right;color:var(--muted)">${fmtClp(row.beginning_balance)}</td>
       <td style="padding:.55rem .45rem;text-align:right;color:var(--green)">+${fmtClp(row.inflow_neto)}</td>
       <td style="padding:.55rem .45rem;text-align:right;color:var(--red)">-${fmtClp(row.outflow_opex)}</td>
@@ -16398,7 +17342,7 @@ async function loadAbResults(){
 
 // ── AI usage tracking (tokens per provider/model) ──────────────────────────
 let _aiUsageLimits = {};
-const _AI_PROVIDER_LABELS = {groq:'Groq', gemini:'Gemini'};
+const _AI_PROVIDER_LABELS = {groq:'Groq', gemini:'Gemini', cerebras:'Cerebras', openrouter:'OpenRouter'};
 const _AI_CALL_TYPE_LABELS = {chat:'💬 Chat', transcription:'🎤 Audio (Whisper)', vision:'📷 Boletas (escaneo)'};
 
 async function loadAiUsage(){
