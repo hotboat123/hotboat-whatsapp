@@ -16117,7 +16117,7 @@ function renderGastosTable(gastos){
         <div style="display:flex;flex-wrap:wrap;gap:.35rem">${cat1}${cat2}</div>
         <span class="gasto-card-fecha">${fechaFmt}</span>
       </div>
-      <div class="gasto-card-comercio">${comercio}</div>
+      <div class="gasto-card-comercio" onclick="openEditGasto(${g.id})" style="cursor:pointer" title="Ver detalle de productos">${comercio}</div>
       <div class="gasto-card-amounts">
         <span class="gasto-card-neto${excluido?' excluido':''}">${neto}</span>
         ${showBruto}
@@ -16569,14 +16569,16 @@ function setGastosTab(t){
 // ── Costos de Insumos: price history per product + provider ──────────
 // Products come from free-text OCR, so they won't dedupe perfectly (e.g.
 // "Queso crema" vs "Queso Crema Philadelphia 200g") — rather than guess a
-// fuzzy grouping, this is search-first: type a substring, see every matching
-// line item across every receipt ever scanned, grouped by provider.
+// fuzzy grouping, each distinct (folded) descripcion is its own row in the
+// product table below; the search box filters that table by substring.
 let _gastosInsumosData = null; // flat list from /api/admin/gastos/insumos, cached for the session
+let _insumosSelected = null; // folded key of the product currently drilled into, or null = showing the product table
 const _INSUMOS_COLORS = ['#34d399', '#60a5fa', '#f87171', '#fbbf24', '#a78bfa', '#f472b6', '#38bdf8', '#facc15'];
 
 function _foldText(s){
   return (s || '').toString().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
+function _insumosAttrEsc(s){ return String(s||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
 
 async function loadGastosInsumos(){
   if(_gastosInsumosData){ renderGastosInsumos(); return; }
@@ -16590,21 +16592,49 @@ async function loadGastosInsumos(){
   renderGastosInsumos();
 }
 
-function _insumosTopProductos(n){
-  const counts = {};
+// Un registro por producto (folded descripcion): compras, costo promedio,
+// último costo, proveedores donde se ha comprado, y una alerta si el último
+// costo subió más de 20% respecto a la compra anterior de ese mismo producto.
+function _insumosProductStats(){
+  const groups = {};
   (_gastosInsumosData || []).forEach(it => {
     const key = _foldText(it.descripcion).trim();
     if(!key) return;
-    if(!counts[key]) counts[key] = { label: it.descripcion, count: 0 };
-    counts[key].count++;
+    if(!groups[key]) groups[key] = { label: it.descripcion, rows: [] };
+    groups[key].rows.push(it);
   });
-  return Object.values(counts).sort((a, b) => b.count - a.count).slice(0, n);
+  return Object.values(groups).map(g => {
+    const rows = [...g.rows].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+    const last = rows[rows.length - 1];
+    const prev = rows.length > 1 ? rows[rows.length - 2] : null;
+    const avg = rows.reduce((s, r) => s + (r.monto || 0), 0) / rows.length;
+    const proveedores = [...new Set(rows.map(r => r.proveedor || '(sin proveedor)'))];
+    const alerta = !!(prev && prev.monto > 0 && last.monto > prev.monto * 1.2);
+    return {
+      key: _foldText(g.label).trim(), label: g.label, compras: rows.length,
+      promedio: avg, ultimo: last.monto, ultimaFecha: last.fecha,
+      proveedores, alerta, prevMonto: prev ? prev.monto : null,
+    };
+  }).sort((a, b) => (b.alerta - a.alerta) || (b.compras - a.compras));
+}
+
+function selectInsumoProducto(key){
+  _insumosSelected = key;
+  renderGastosInsumos();
+}
+
+function volverInsumosLista(){
+  _insumosSelected = null;
+  const input = document.getElementById('insumos-search');
+  if(input) input.value = '';
+  renderGastosInsumos();
 }
 
 function renderGastosInsumos(){
   const chipsEl  = document.getElementById('insumos-chips');
   const resultEl = document.getElementById('insumos-result');
-  if(!chipsEl || !resultEl) return;
+  if(!resultEl) return;
+  if(chipsEl) chipsEl.innerHTML = '';
   const q = (document.getElementById('insumos-search')?.value || '').trim();
 
   if(!_gastosInsumosData){
@@ -16612,21 +16642,56 @@ function renderGastosInsumos(){
     return;
   }
 
-  if(!q){
-    const top = _insumosTopProductos(10);
-    chipsEl.innerHTML = top.length ? top.map(t => `<button onclick="document.getElementById('insumos-search').value=this.dataset.label;renderGastosInsumos()"
-      data-label="${t.label.replace(/"/g, '&quot;')}"
-      style="background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:999px;padding:.3rem .8rem;font-size:.78rem;cursor:pointer">${t.label} <span style="color:var(--muted)">×${t.count}</span></button>`).join('')
-      : '<span style="color:var(--muted);font-size:.85rem">Aún no hay productos registrados</span>';
-    resultEl.innerHTML = '<div style="color:var(--muted);text-align:center;padding:2rem;font-size:.85rem">Buscá un producto para ver su historial de precio y proveedor</div>';
+  if(_insumosSelected){
+    renderInsumoDetalle(_insumosSelected, resultEl);
     return;
   }
-  chipsEl.innerHTML = '';
 
+  const stats = _insumosProductStats();
   const qFolded = _foldText(q);
-  const matches = (_gastosInsumosData || []).filter(it => _foldText(it.descripcion).includes(qFolded));
+  const filtered = qFolded ? stats.filter(s => _foldText(s.label).includes(qFolded)) : stats;
+
+  if(!stats.length){
+    resultEl.innerHTML = '<div style="color:var(--muted);text-align:center;padding:2rem;font-size:.85rem">Aún no hay productos registrados</div>';
+    return;
+  }
+  if(!filtered.length){
+    resultEl.innerHTML = `<div style="color:var(--muted);text-align:center;padding:2rem;font-size:.85rem">Sin productos que coincidan con "${_insumosAttrEsc(q)}"</div>`;
+    return;
+  }
+
+  resultEl.innerHTML = `
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden">
+      <table style="width:100%;border-collapse:collapse;font-size:.82rem">
+        <thead><tr style="text-align:left;color:var(--muted);border-bottom:1px solid var(--border)">
+          <th style="padding:.5rem .8rem">Producto</th>
+          <th style="padding:.5rem .8rem">Compras</th>
+          <th style="padding:.5rem .8rem">Costo promedio</th>
+          <th style="padding:.5rem .8rem">Último costo</th>
+          <th style="padding:.5rem .8rem">Proveedores</th>
+        </tr></thead>
+        <tbody>${filtered.map(s => `
+          <tr data-key="${_insumosAttrEsc(s.key)}" onclick="selectInsumoProducto(this.dataset.key)"
+              style="border-bottom:1px solid var(--border);cursor:pointer${s.alerta ? ';background:rgba(239,68,68,.07)' : ''}">
+            <td style="padding:.5rem .8rem">${escHtml(s.label)}</td>
+            <td style="padding:.5rem .8rem">${s.compras}</td>
+            <td style="padding:.5rem .8rem">${fmtCLP(Math.round(s.promedio))}</td>
+            <td style="padding:.5rem .8rem;font-weight:600;${s.alerta ? 'color:#ef4444' : ''}">${fmtCLP(s.ultimo)}${s.alerta ? ' ⚠️ +20%' : ''}</td>
+            <td style="padding:.5rem .8rem;color:var(--muted)">${s.proveedores.map(p=>escHtml(p)).join(', ')}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderInsumoDetalle(key, resultEl){
+  const matches = (_gastosInsumosData || []).filter(it => _foldText(it.descripcion).trim() === key);
+  const label = matches[0]?.descripcion || key;
+  const backBtn = `<button onclick="volverInsumosLista()" style="background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.35rem .8rem;font-size:.8rem;cursor:pointer;margin-bottom:.8rem">← Volver a productos</button>`;
+
   if(!matches.length){
-    resultEl.innerHTML = `<div style="color:var(--muted);text-align:center;padding:2rem;font-size:.85rem">Sin resultados para "${q.replace(/</g, '&lt;')}"</div>`;
+    resultEl.innerHTML = backBtn + `<div style="color:var(--muted);text-align:center;padding:2rem;font-size:.85rem">Sin compras para este producto.</div>`;
     return;
   }
 
@@ -16642,9 +16707,9 @@ function renderGastosInsumos(){
     return { proveedor: p, color: colorOf[p], compras: rows.length, promedio: avg, ultimo: last.monto, ultimaFecha: last.fecha };
   }).sort((a, b) => a.ultimo - b.ultimo);
 
-  resultEl.innerHTML = `
+  resultEl.innerHTML = backBtn + `
     <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:.9rem 1rem;margin-bottom:.8rem">
-      <div style="font-weight:600;font-size:.88rem;margin-bottom:.6rem">${matches.length} compra(s) encontradas para "${q.replace(/</g, '&lt;')}"</div>
+      <div style="font-weight:600;font-size:.88rem;margin-bottom:.6rem">${escHtml(label)} — ${matches.length} compra(s)</div>
       <canvas id="insumos-chart" height="200" style="width:100%;display:block"></canvas>
     </div>
     <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden">
@@ -16655,7 +16720,7 @@ function renderGastosInsumos(){
         </tr></thead>
         <tbody>${summary.map(s => `
           <tr style="border-bottom:1px solid var(--border)">
-            <td style="padding:.5rem .8rem"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${s.color};margin-right:.4rem"></span>${s.proveedor}</td>
+            <td style="padding:.5rem .8rem"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${s.color};margin-right:.4rem"></span>${escHtml(s.proveedor)}</td>
             <td style="padding:.5rem .8rem">${s.compras}</td>
             <td style="padding:.5rem .8rem">${fmtCLP(Math.round(s.promedio))}</td>
             <td style="padding:.5rem .8rem;font-weight:600">${fmtCLP(s.ultimo)}</td>
