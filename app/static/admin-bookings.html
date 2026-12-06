@@ -4058,6 +4058,15 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
         loadWorkerCommission();
       }
 
+      // Pre-existing bug (since 2026-09-22, commit caadac1): debounce() is
+      // only defined later, in a separate <script> block (line ~5596) that
+      // hasn't run yet when THIS script block is parsed — a bare
+      // ReferenceError on every single page load, aborting whatever this
+      // script block's remaining top-level statements were. Redeclaring it
+      // here (harmless — the later one just overwrites it once that script
+      // block runs) is the minimal fix without reordering the two blocks.
+      function debounce(fn, ms){ let t; return (...a)=>{ clearTimeout(t); t=setTimeout(()=>fn(...a),ms); }; }
+
       const loadWorkerCommission = debounce(async () => {
         const tbody = document.getElementById('wc-tbody');
         const totalRow = document.getElementById('wc-total-row');
@@ -5848,7 +5857,7 @@ function renderBoletaModalBody(body, gastos){
     body.innerHTML = `
       <div style="font-size:.82rem;color:var(--muted);margin-bottom:.9rem">
         No hay ninguna boleta en Gastos con esta misma fecha y monto total
-        ($${fmtMoney(_boletaModalCtx.monto)} el ${_boletaModalCtx.fecha}).
+        (${fmtMoney(_boletaModalCtx.monto)} el ${_boletaModalCtx.fecha}).
       </div>
       <button onclick="createBoletaFromMovimiento()" style="background:var(--gold);border:none;color:#1a1a1a;border-radius:6px;padding:.4rem .9rem;font-size:.8rem;font-weight:700;cursor:pointer">
         + Crear boleta nueva
@@ -5921,6 +5930,8 @@ async function toggleBoletaItemFlag(itemId, field, checked){
 function createBoletaFromMovimiento(){
   if(!_boletaModalCtx) return;
   closeBoletaModal();
+  showSection('gastos');
+  loadGastos();
   openGastoForm().then(() => {
     document.getElementById('gastos-fecha').value = _boletaModalCtx.fecha;
     document.getElementById('gastos-monto').value = _boletaModalCtx.monto;
