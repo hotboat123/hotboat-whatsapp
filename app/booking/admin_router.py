@@ -801,6 +801,7 @@ class UpdateReservaRequest(BaseModel):
     incluir_en_utilidad: Optional[bool] = None
     propina_monto: Optional[float] = None
     propina_metodo_pago: Optional[str] = None
+    video_estado: Optional[str] = None
 
 
 def _ensure_propina_columns():
@@ -814,6 +815,19 @@ def _ensure_propina_columns():
                 ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS propina_monto NUMERIC DEFAULT 0;
                 ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS propina_metodo_pago TEXT DEFAULT NULL;
             """)
+            conn.commit()
+
+
+def _ensure_video_estado_column():
+    """video_estado: operator-set status of the post-experience video delivery —
+    '' /NULL means still pending, and 'no_necesario'/'enviado'/'enviado_editado'
+    are the 3 ways it can be marked resolved — surfaced both on the reservation
+    edit modal and as a check item in post_visit_check_email.py's auto-reminder."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS video_estado TEXT"
+            )
             conn.commit()
 
 
@@ -852,6 +866,9 @@ async def update_reserva(rid: int, body: UpdateReservaRequest, x_admin_key: str 
         updates['propina_monto'] = body.propina_monto or 0
     if 'propina_metodo_pago' in body.model_fields_set:
         updates['propina_metodo_pago'] = body.propina_metodo_pago
+    if 'video_estado' in body.model_fields_set:
+        _ensure_video_estado_column()
+        updates['video_estado'] = body.video_estado or None
     if not updates:
         raise HTTPException(status_code=400, detail="Nothing to update")
     try:

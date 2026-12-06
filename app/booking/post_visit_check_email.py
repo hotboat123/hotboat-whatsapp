@@ -2,10 +2,11 @@
 after it starts, assuming a 2h experience), asking whether the operator
 filled in the reservation's post-visit summary: payment/method, how many
 people actually came, where they're from, how they heard about HotBoat,
-and what type of group it was. These all live on the reservation's edit
-modal in admin-bookings.html (fields: pagos, num_adultos/num_ninos,
-ciudad_origen, como_supieron, categoria_clientes, quien_atendio) but nothing
-reminds the operator to fill them in after the fact — this sweep does.
+what type of group it was, and whether the video was sent. These all live
+on the reservation's edit modal in admin-bookings.html (fields: pagos,
+num_adultos/num_ninos, ciudad_origen, como_supieron, categoria_clientes,
+quien_atendio, video_estado) but nothing reminds the operator to fill
+them in after the fact — this sweep does.
 
 A second reminder (run_post_visit_check_reminder_sweep) fires ~3h after the
 first one (5h after start / 3h after the experience ends) and resends the
@@ -89,6 +90,13 @@ def _check_items(booking: dict) -> list:
     como_supo_ok = bool((booking.get("como_supieron") or "").strip())
     categoria_ok = bool((booking.get("categoria_clientes") or "").strip())
     atendio_ok = bool((booking.get("quien_atendio") or "").strip())
+    video_estado = (booking.get("video_estado") or "").strip()
+    video_ok = video_estado in ("no_necesario", "enviado", "enviado_editado")
+    video_detail = {
+        "no_necesario": "no es necesario",
+        "enviado": "se enviaron los videos",
+        "enviado_editado": "se enviaron los videos y el video editado",
+    }.get(video_estado, "no registrado")
 
     if paid_total <= 0:
         pago_detail = "sin pagos registrados"
@@ -107,6 +115,7 @@ def _check_items(booking: dict) -> list:
         {"label": "Cómo supieron de HotBoat", "ok": como_supo_ok, "detail": booking.get("como_supieron") or "no registrado"},
         {"label": "Tipo de grupo", "ok": categoria_ok, "detail": booking.get("categoria_clientes") or "no registrado"},
         {"label": "Quién los atendió", "ok": atendio_ok, "detail": booking.get("quien_atendio") or "no registrado"},
+        {"label": "¿Se envió el video?", "ok": video_ok, "detail": video_detail},
     ]
 
 
