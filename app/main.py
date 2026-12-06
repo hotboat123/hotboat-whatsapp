@@ -31,6 +31,7 @@ from app.booking.gift_cards_router import gift_cards_router
 from app.booking.gyg_router import gyg_router
 from app.email.ses_webhook import ses_webhook_router
 from app.meta_pixel import apply_meta_pixel_placeholder, is_meta_pixel_enabled
+from app.tiktok_pixel import apply_tiktok_pixel_placeholder
 from app.gtm import apply_gtm_placeholders
 from app.config import get_settings
 from app.booking.operator_settings import get_setting as _get_operator_setting
@@ -1102,6 +1103,7 @@ def _serve_chat_html() -> HTMLResponse:
     index_path = os.path.join(static_dir, "index.html")
     with open(index_path, "r", encoding="utf-8") as f:
         body = apply_meta_pixel_placeholder(f.read(), settings.meta_pixel_id)
+        body = apply_tiktok_pixel_placeholder(body, settings.tiktok_pixel_id)
         body = apply_gtm_placeholders(body, settings.gtm_container_id)
     body = re.sub(r'\?v=[^"]*', f"?v={_ASSET_VERSION}", body)
     return HTMLResponse(content=body)
@@ -1221,6 +1223,7 @@ async def pago_page():
     if os.path.exists(path):
         with open(path, "r", encoding="utf-8") as f:
             content = apply_meta_pixel_placeholder(f.read(), settings.meta_pixel_id)
+            content = apply_tiktok_pixel_placeholder(content, settings.tiktok_pixel_id)
             content = apply_gtm_placeholders(content, settings.gtm_container_id)
         return HTMLResponse(content=content)
     return HTMLResponse("<h1>Página no encontrada</h1>", status_code=404)

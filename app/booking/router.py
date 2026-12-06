@@ -21,6 +21,7 @@ _transbank_log: deque = deque(maxlen=50)
 
 from app.booking.models import CreateBookingRequest
 from app.meta_pixel import apply_meta_pixel_placeholder
+from app.tiktok_pixel import apply_tiktok_pixel_placeholder
 from app.gtm import apply_gtm_placeholders
 from app.config import get_settings
 from app.booking.db import (
@@ -43,6 +44,7 @@ def _booking_html() -> HTMLResponse:
     if os.path.exists(path):
         with open(path, "r", encoding="utf-8") as f:
             content = apply_meta_pixel_placeholder(f.read(), get_settings().meta_pixel_id)
+            content = apply_tiktok_pixel_placeholder(content, get_settings().tiktok_pixel_id)
             content = apply_gtm_placeholders(content, get_settings().gtm_container_id)
     else:
         content = "<h1>Booking page not found</h1>"
