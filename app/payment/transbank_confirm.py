@@ -55,7 +55,7 @@ def confirm_payment_by_ref(
         return True
     if _confirm_hotboat_booking(buy_order, payment_id, status, amount, payment_type_code):
         return True
-    if _confirm_accommodation_booking(buy_order, payment_id, status):
+    if _confirm_accommodation_booking(buy_order, payment_id, status, amount, payment_type_code):
         return True
     if _confirm_extras_booking(buy_order, payment_id, status):
         return True
@@ -165,7 +165,13 @@ def _confirm_hotboat_booking(
     return True
 
 
-def _confirm_accommodation_booking(buy_order: str, payment_id: str | None, status: str) -> bool:
+def _confirm_accommodation_booking(
+    buy_order: str,
+    payment_id: str | None,
+    status: str,
+    amount: float | None = None,
+    payment_type_code: str | None = None,
+) -> bool:
     from app.db.connection import get_connection
 
     new_status = "confirmed" if status == "approved" else "rejected"
@@ -205,6 +211,19 @@ def _confirm_accommodation_booking(buy_order: str, payment_id: str | None, statu
                     (payment_id or "", status, hotboat_ref),
                 )
             conn.commit()
+
+    if hotboat_ref and status == "approved":
+        # The charge was a single combined Transbank transaction on buy_order
+        # (the accommodation ref) covering both the stay and the HotBoat trip
+        # (see _create_accommodation_booking's "Reserva combinada" comment),
+        # so the full amount belongs in the HOTBOAT booking's own `pagos` —
+        # same as _confirm_hotboat_booking does when buy_order is already the
+        # hotboat ref. Without this, deposit_paid (sum of pagos) stays 0 on
+        # the HotBoat side forever even though payment_status says approved.
+        try:
+            _record_pago(hotboat_ref, payment_id, status, amount, payment_type_code)
+        except Exception as pago_err:
+            logger.warning(f"Transbank confirm: pagos record error for {hotboat_ref} (via accommodation {buy_order}): {pago_err}")
 
     logger.info("Transbank confirm: accommodation_bookings %s -> %s", buy_order, new_status)
 
