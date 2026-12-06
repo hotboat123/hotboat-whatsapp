@@ -748,25 +748,29 @@ async def get_boleta_por_movimiento(
     x_admin_key: str = Header(""),
 ):
     """Boleta(s) de Gastos que calzan con un movimiento bancario de
-    finanzas_movimientos, por coincidencia EXACTA de fecha + monto total
-    (sin tolerancia de días) — nunca se persiste nada en
-    finanzas_movimientos (se trunca y reinserta entera en cada sync del
-    Sheet, ver finanzas_movimientos_sync.py, así que cualquier id guardado
-    ahí se perdería solo); el emparejamiento se recalcula siempre al vuelo.
+    finanzas_movimientos, por coincidencia de fecha EXACTA + monto total
+    con una tolerancia chica (± $100, para absorber comisiones/redondeos
+    de TEF/tarjeta que hacen que el monto cobrado no sea idéntico al de la
+    boleta) — nunca se persiste nada en finanzas_movimientos (se trunca y
+    reinserta entera en cada sync del Sheet, ver finanzas_movimientos_sync.py,
+    así que cualquier id guardado ahí se perdería solo); el emparejamiento
+    se recalcula siempre al vuelo.
     0 boletas: el frontend ofrece crear una nueva prellenada con esta
-    fecha/monto. 2+: caso raro (mismo día, mismo monto exacto) — se
-    devuelven todas para que el usuario elija cuál ver."""
+    fecha/monto. 2+: se devuelven todas (más cercana primero) para que el
+    usuario elija cuál ver."""
     _check_auth(x_admin_key)
     try:
         d = date.fromisoformat(fecha)
     except ValueError:
         raise HTTPException(400, "Invalid date format, use YYYY-MM-DD")
+    TOLERANCIA_MONTO = 100
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT g.id, g.fecha, g.monto, g.descripcion, g.comercio, g.tipo_documento "
-                "FROM gastos g WHERE g.fecha=%s AND g.monto=%s ORDER BY g.id",
-                (d, monto),
+                "FROM gastos g WHERE g.fecha=%s AND ABS(g.monto - %s) <= %s "
+                "ORDER BY ABS(g.monto - %s), g.id",
+                (d, monto, TOLERANCIA_MONTO, monto),
             )
             gastos_rows = cur.fetchall()
             gastos_ids = [r[0] for r in gastos_rows]
