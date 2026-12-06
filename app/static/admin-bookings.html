@@ -5774,6 +5774,7 @@ function renderRemMovimientosDetail(td, movs){
         <th style="padding:.3rem .5rem">Categoría 1</th>
         <th style="padding:.3rem .5rem">Categoría 2</th>
         <th style="padding:.3rem .5rem;text-align:right">Monto</th>
+        <th style="padding:.3rem .5rem">Boleta</th>
       </tr></thead>
       <tbody>
         ${movs.map(m => `
@@ -5784,9 +5785,146 @@ function renderRemMovimientosDetail(td, movs){
             <td style="padding:.3rem .5rem">${escHtml(m.categoria_1 || '')}</td>
             <td style="padding:.3rem .5rem">${escHtml(m.categoria_2 || '')}</td>
             <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(m.monto)}</td>
+            <td style="padding:.3rem .5rem">
+              <button onclick="openBoletaModal('${m.fecha}', ${m.monto})"
+                style="background:none;border:1px solid var(--border);color:var(--muted);border-radius:6px;padding:.2rem .5rem;font-size:.72rem;cursor:pointer;white-space:nowrap">
+                🧾 Boleta
+              </button>
+            </td>
           </tr>`).join('')}
       </tbody>
     </table>`;
+}
+
+// ── Boleta detail modal (Remuneraciones → Desglose de costos) ──────────────
+// Matches a gastos boleta to a finanzas_movimientos row by EXACT fecha+monto
+// — computed live on every open, never persisted anywhere (finanzas_
+// movimientos is truncated+reinserted whole on every Sheet sync, see
+// finanzas_movimientos_sync.py, so any stored link id would just vanish on
+// the next sync). See GET /api/admin/remuneraciones/boleta-por-movimiento.
+let _boletaModalCtx = null; // {fecha, monto}
+let _boletaModalCandidates = []; // disambiguation list when 2+ boletas match the same fecha+monto
+
+function _ensureBoletaModalEl(){
+  let el = document.getElementById('boleta-modal-overlay');
+  if(el) return el;
+  el = document.createElement('div');
+  el.id = 'boleta-modal-overlay';
+  el.style = 'display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9000;align-items:center;justify-content:center;padding:1rem';
+  el.innerHTML = `
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:14px;max-width:560px;width:100%;max-height:85vh;overflow-y:auto;padding:1.2rem 1.3rem">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.8rem">
+        <div style="font-size:.95rem;font-weight:700">🧾 Boleta</div>
+        <button onclick="closeBoletaModal()" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:1.1rem">✕</button>
+      </div>
+      <div id="boleta-modal-body"></div>
+    </div>`;
+  el.addEventListener('click', e => { if(e.target === el) closeBoletaModal(); });
+  document.body.appendChild(el);
+  return el;
+}
+
+function closeBoletaModal(){
+  const el = document.getElementById('boleta-modal-overlay');
+  if(el) el.style.display = 'none';
+}
+
+async function openBoletaModal(fecha, monto){
+  _boletaModalCtx = {fecha, monto};
+  const el = _ensureBoletaModalEl();
+  const body = el.querySelector('#boleta-modal-body');
+  el.style.display = 'flex';
+  body.innerHTML = '<div style="padding:.8rem 0;color:var(--muted);font-size:.82rem">Buscando boleta…</div>';
+  try {
+    const r = await api(`/api/admin/remuneraciones/boleta-por-movimiento?fecha=${encodeURIComponent(fecha)}&monto=${monto}`);
+    renderBoletaModalBody(body, r.gastos || []);
+  } catch(e){
+    body.innerHTML = `<div style="padding:.8rem 0;color:#ef4444;font-size:.82rem">❌ ${e.message}</div>`;
+  }
+}
+
+function renderBoletaModalBody(body, gastos){
+  if(!gastos.length){
+    body.innerHTML = `
+      <div style="font-size:.82rem;color:var(--muted);margin-bottom:.9rem">
+        No hay ninguna boleta en Gastos con esta misma fecha y monto total
+        ($${fmtMoney(_boletaModalCtx.monto)} el ${_boletaModalCtx.fecha}).
+      </div>
+      <button onclick="createBoletaFromMovimiento()" style="background:var(--gold);border:none;color:#1a1a1a;border-radius:6px;padding:.4rem .9rem;font-size:.8rem;font-weight:700;cursor:pointer">
+        + Crear boleta nueva
+      </button>`;
+    return;
+  }
+  if(gastos.length > 1){
+    _boletaModalCandidates = gastos;
+    body.innerHTML = `
+      <div style="font-size:.82rem;color:var(--muted);margin-bottom:.7rem">
+        Hay ${gastos.length} boletas con esta misma fecha y monto — elegí cuál ver:
+      </div>
+      ${gastos.map((g, idx) => `
+        <button onclick="renderBoletaModalBody(document.getElementById('boleta-modal-body'), [_boletaModalCandidates[${idx}]])"
+          style="display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.5rem .7rem;font-size:.82rem;cursor:pointer;margin-bottom:.4rem">
+          ${escHtml(g.comercio || g.descripcion || ('Boleta #' + g.id))} — ${fmtMoney(g.monto)}
+        </button>`).join('')}`;
+    return;
+  }
+  const g = gastos[0];
+  const considerado = g.items.reduce((s,it)=> s + (it.incluir_en_remuneraciones !== false ? (it.monto||0) : 0), 0);
+  const excluido = g.monto - considerado;
+  body.innerHTML = `
+    <div style="font-size:.82rem;margin-bottom:.3rem"><b>${escHtml(g.comercio || g.descripcion || ('Boleta #' + g.id))}</b> — ${g.fecha}</div>
+    <div style="display:flex;gap:1rem;font-size:.76rem;color:var(--muted);margin-bottom:.8rem;flex-wrap:wrap">
+      <div>Total boleta: <b style="color:var(--text)">${fmtMoney(g.monto)}</b></div>
+      <div>Considerado: <b style="color:#4ade80">${fmtMoney(considerado)}</b></div>
+      <div>Excluido: <b style="color:${excluido>0?'#ef4444':'var(--muted)'}">${fmtMoney(excluido)}</b></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:.5rem;margin-bottom:.8rem">
+      ${g.items.map(it => {
+        const considerar = it.incluir_en_remuneraciones !== false;
+        const ivaChecked = (it.iva_incluido == null) ? (g.tipo_documento === 'factura') : !!it.iva_incluido;
+        return `
+        <div style="border:1px solid var(--border);border-radius:8px;padding:.5rem .6rem;display:flex;justify-content:space-between;align-items:center;gap:.6rem;${considerar?'':'opacity:.55'}">
+          <div style="flex:1">
+            <div style="font-size:.82rem">${escHtml(it.descripcion||'')}</div>
+            <div style="font-size:.76rem;color:var(--muted)">${fmtMoney(it.monto)}</div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:.25rem;font-size:.72rem;color:var(--muted)">
+            <label style="display:flex;align-items:center;gap:.3rem;cursor:pointer">
+              <input type="checkbox" ${considerar?'checked':''} onchange="toggleBoletaItemFlag(${it.id},'incluir_en_remuneraciones',this.checked)">
+              Considerar
+            </label>
+            <label style="display:flex;align-items:center;gap:.3rem;cursor:pointer">
+              <input type="checkbox" ${ivaChecked?'checked':''} onchange="toggleBoletaItemFlag(${it.id},'iva_incluido',this.checked)">
+              IVA incluido
+            </label>
+          </div>
+        </div>`;
+      }).join('')}
+    </div>
+    <div style="font-size:.72rem;color:var(--muted)">
+      Esto es solo para revisión — no cambia el total de "Costos marcados" de Remuneraciones, que sigue viniendo íntegro del movimiento bancario.
+    </div>`;
+}
+
+async function toggleBoletaItemFlag(itemId, field, checked){
+  try {
+    await api(`/api/admin/gastos/items/${itemId}`, {
+      method: 'PATCH', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({[field]: checked}),
+    });
+    await openBoletaModal(_boletaModalCtx.fecha, _boletaModalCtx.monto); // refresh totals
+  } catch(e){
+    showToast('Error al guardar: ' + e.message);
+  }
+}
+
+function createBoletaFromMovimiento(){
+  if(!_boletaModalCtx) return;
+  closeBoletaModal();
+  openGastoForm().then(() => {
+    document.getElementById('gastos-fecha').value = _boletaModalCtx.fecha;
+    document.getElementById('gastos-monto').value = _boletaModalCtx.monto;
+  });
 }
 
 const _REM_ROLE_COLORS = {vendedor:'#60a5fa', ayudante:'#34d399', assistant_manager:'#a78bfa', manager:'#fbbf24'};
@@ -16158,8 +16296,10 @@ async function openEditGasto(id){
     if(g.categoria2_id) document.getElementById('gastos-cat2').value = g.categoria2_id;
   }
   _gastosItems = (g.items || []).map(it => ({
-    descripcion: it.descripcion || '', monto: it.monto || 0,
+    id: it.id, descripcion: it.descripcion || '', monto: it.monto || 0,
     categoria_1_id: it.categoria1_id || null, categoria_2_id: it.categoria2_id || null,
+    incluir_en_remuneraciones: it.incluir_en_remuneraciones !== false,
+    iva_incluido: it.iva_incluido ?? null,
   }));
   renderGastosItems();
   if(g.imagen_path){
@@ -16248,8 +16388,12 @@ function renderGastosItems(){
   if(countEl) countEl.textContent = _gastosItems.length
     ? `${_gastosItems.length} ítem(s) — suma ${fmtCLP(suma)}`
     : 'Sin ítems — agregá uno si querés desglosar la boleta por producto';
-  list.innerHTML = _gastosItems.map((it, idx) => `
-    <div style="border:1px solid var(--border);border-radius:8px;padding:.55rem .6rem;display:flex;flex-direction:column;gap:.4rem">
+  const tipoDoc = document.getElementById('gastos-tipo-doc')?.value || 'boleta';
+  list.innerHTML = _gastosItems.map((it, idx) => {
+    const considerar = it.incluir_en_remuneraciones !== false;
+    const ivaChecked = (it.iva_incluido == null) ? (tipoDoc === 'factura') : !!it.iva_incluido;
+    return `
+    <div style="border:1px solid var(--border);border-radius:8px;padding:.55rem .6rem;display:flex;flex-direction:column;gap:.4rem;${considerar?'':'opacity:.55'}">
       <div style="display:flex;gap:.4rem;align-items:center">
         <input value="${(it.descripcion||'').replace(/"/g,'&quot;')}" oninput="_gastosItems[${idx}].descripcion=this.value"
           placeholder="Descripción del producto"
@@ -16266,10 +16410,42 @@ function renderGastosItems(){
           ${gastosItemCat2Options(it.categoria_1_id, it.categoria_2_id)}
         </select>
       </div>
+      <div style="display:flex;gap:1rem;font-size:.74rem;color:var(--muted)">
+        <label style="display:flex;align-items:center;gap:.3rem;cursor:pointer">
+          <input type="checkbox" ${considerar?'checked':''} onchange="toggleGastoItemFlag(${idx},'incluir_en_remuneraciones',this.checked)">
+          Considerar como gasto
+        </label>
+        <label style="display:flex;align-items:center;gap:.3rem;cursor:pointer">
+          <input type="checkbox" ${ivaChecked?'checked':''} onchange="toggleGastoItemFlag(${idx},'iva_incluido',this.checked)">
+          IVA incluido
+        </label>
+      </div>
     </div>
-  `).join('') + `
+  `;
+  }).join('') + `
     <button onclick="addGastoItem()" style="align-self:flex-start;background:none;border:1px dashed var(--border);color:var(--muted);border-radius:6px;padding:.35rem .7rem;font-size:.78rem;cursor:pointer">➕ Agregar ítem</button>
   `;
+}
+
+// Autosave: a considerar/IVA toggle persists immediately via a dedicated
+// item-level PATCH (see app/booking/gastos_router.py's update_gasto_item_flags)
+// instead of waiting for "Guardar" — update_gasto's own save path replaces
+// every item on each resave, so this is the one place that can safely touch
+// a single item's flag without re-sending the whole boleta.
+async function toggleGastoItemFlag(idx, field, checked){
+  const it = _gastosItems[idx];
+  if(!it) return;
+  it[field] = checked;
+  renderGastosItems();
+  if(!it.id) return; // item not saved yet — the flag still goes out with the next "Guardar"
+  try {
+    await api(`/api/admin/gastos/items/${it.id}`, {
+      method: 'PATCH', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({[field]: checked}),
+    });
+  } catch(e){
+    showToast('Error al guardar: ' + e.message);
+  }
 }
 
 function setItemCat1(idx, val){
@@ -16604,6 +16780,8 @@ async function saveGasto(){
         monto: parseInt(it.monto) || 0,
         categoria_1: c1 ? c1.nombre : '',
         categoria_2: c2 ? c2.nombre : '',
+        incluir_en_remuneraciones: it.incluir_en_remuneraciones !== false,
+        iva_incluido: (it.iva_incluido === undefined) ? null : it.iva_incluido,
       };
     });
     const payload = {

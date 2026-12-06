@@ -741,6 +741,59 @@ async def get_costos_marcados_movimientos(
     ]}
 
 
+@remuneraciones_router.get("/api/admin/remuneraciones/boleta-por-movimiento")
+async def get_boleta_por_movimiento(
+    fecha: str = Query(...),
+    monto: int = Query(...),
+    x_admin_key: str = Header(""),
+):
+    """Boleta(s) de Gastos que calzan con un movimiento bancario de
+    finanzas_movimientos, por coincidencia EXACTA de fecha + monto total
+    (sin tolerancia de días) — nunca se persiste nada en
+    finanzas_movimientos (se trunca y reinserta entera en cada sync del
+    Sheet, ver finanzas_movimientos_sync.py, así que cualquier id guardado
+    ahí se perdería solo); el emparejamiento se recalcula siempre al vuelo.
+    0 boletas: el frontend ofrece crear una nueva prellenada con esta
+    fecha/monto. 2+: caso raro (mismo día, mismo monto exacto) — se
+    devuelven todas para que el usuario elija cuál ver."""
+    _check_auth(x_admin_key)
+    try:
+        d = date.fromisoformat(fecha)
+    except ValueError:
+        raise HTTPException(400, "Invalid date format, use YYYY-MM-DD")
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT g.id, g.fecha, g.monto, g.descripcion, g.comercio, g.tipo_documento "
+                "FROM gastos g WHERE g.fecha=%s AND g.monto=%s ORDER BY g.id",
+                (d, monto),
+            )
+            gastos_rows = cur.fetchall()
+            gastos_ids = [r[0] for r in gastos_rows]
+            items_by_gasto: Dict[int, list] = defaultdict(list)
+            if gastos_ids:
+                cur.execute(
+                    "SELECT gi.gasto_id, gi.id, gi.descripcion, gi.monto, "
+                    "COALESCE(gi.incluir_en_remuneraciones, TRUE), gi.iva_incluido "
+                    "FROM gastos_items gi WHERE gi.gasto_id = ANY(%s) ORDER BY gi.id",
+                    (gastos_ids,),
+                )
+                for r in cur.fetchall():
+                    items_by_gasto[r[0]].append({
+                        "id": r[1], "descripcion": r[2] or "", "monto": r[3] or 0,
+                        "incluir_en_remuneraciones": r[4], "iva_incluido": r[5],
+                    })
+    gastos = [
+        {
+            "id": r[0], "fecha": str(r[1]), "monto": r[2], "descripcion": r[3] or "",
+            "comercio": r[4] or "", "tipo_documento": r[5] or "boleta",
+            "items": items_by_gasto.get(r[0], []),
+        }
+        for r in gastos_rows
+    ]
+    return {"ok": True, "gastos": gastos}
+
+
 @remuneraciones_router.post("/api/admin/remuneraciones/sheets-sync")
 async def trigger_sheets_sync(x_admin_key: str = Header("")):
     """Dispara una pasada de sync con Google Sheets ahora mismo, sin esperar

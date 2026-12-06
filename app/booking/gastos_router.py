@@ -70,6 +70,8 @@ def _ensure_tables():
     );
     CREATE INDEX IF NOT EXISTS idx_gastos_items_gasto ON gastos_items(gasto_id);
     ALTER TABLE gastos_items ADD COLUMN IF NOT EXISTS categoria2_id INTEGER REFERENCES gastos_categorias(id) ON DELETE SET NULL;
+    ALTER TABLE gastos_items ADD COLUMN IF NOT EXISTS incluir_en_remuneraciones BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE gastos_items ADD COLUMN IF NOT EXISTS iva_incluido BOOLEAN;
     ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS boletado BOOLEAN DEFAULT FALSE;
     ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS incluir_en_utilidad BOOLEAN DEFAULT TRUE;
     CREATE TABLE IF NOT EXISTS gastos_origenes (
@@ -358,7 +360,9 @@ def _build_items_for_gasto(body: "GastoCreate") -> list:
     if body.items:
         return [
             {"descripcion": it.descripcion or body.comercio, "monto": it.monto,
-             "categoria_1": it.categoria_1, "categoria_2": it.categoria_2}
+             "categoria_1": it.categoria_1, "categoria_2": it.categoria_2,
+             "incluir_en_remuneraciones": it.incluir_en_remuneraciones,
+             "iva_incluido": it.iva_incluido}
             for it in body.items
         ]
     cat1_nombre, cat2_nombre = "", ""
@@ -371,7 +375,8 @@ def _build_items_for_gasto(body: "GastoCreate") -> list:
         cat1_nombre = names.get(body.categoria1_id, "") or ""
         cat2_nombre = names.get(body.categoria2_id, "") or ""
     return [{"descripcion": body.comercio, "monto": body.monto,
-             "categoria_1": cat1_nombre, "categoria_2": cat2_nombre}]
+             "categoria_1": cat1_nombre, "categoria_2": cat2_nombre,
+             "incluir_en_remuneraciones": True, "iva_incluido": None}]
 
 
 def _save_gastos_items(gasto_id: int, items: list) -> None:
@@ -395,10 +400,15 @@ def _save_gastos_items(gasto_id: int, items: list) -> None:
                 if cat2_name:
                     match2 = resolve_category_by_name(cat2_name, nivel=2, parent_id=cat1_id)
                     cat2_id = match2["id"] if match2 else None
+                incluir = item.get("incluir_en_remuneraciones", True)
+                if incluir is None:
+                    incluir = True
+                iva_incluido = item.get("iva_incluido")
                 cur.execute(
-                    "INSERT INTO gastos_items (gasto_id, descripcion, monto, categoria1_id, categoria2_id) "
-                    "VALUES (%s,%s,%s,%s,%s)",
-                    (gasto_id, descripcion, monto, cat1_id, cat2_id),
+                    "INSERT INTO gastos_items (gasto_id, descripcion, monto, categoria1_id, categoria2_id, "
+                    "incluir_en_remuneraciones, iva_incluido) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s)",
+                    (gasto_id, descripcion, monto, cat1_id, cat2_id, incluir, iva_incluido),
                 )
         conn.commit()
 
@@ -445,6 +455,8 @@ class GastoItemIn(BaseModel):
     monto: int = 0
     categoria_1: str = ""
     categoria_2: str = ""
+    incluir_en_remuneraciones: bool = True
+    iva_incluido: Optional[bool] = None
 
 
 class GastoCreate(BaseModel):
@@ -785,7 +797,8 @@ async def list_gastos(year: int = 0, month: int = 0, x_admin_key: str = Header("
             with conn.cursor() as cur:
                 cur.execute(
                     "SELECT gi.gasto_id, gi.id, gi.descripcion, gi.monto, gi.categoria1_id, "
-                    "c1.nombre, c1.color, c1.icono, gi.categoria2_id, c2.nombre "
+                    "c1.nombre, c1.color, c1.icono, gi.categoria2_id, c2.nombre, "
+                    "COALESCE(gi.incluir_en_remuneraciones, TRUE), gi.iva_incluido "
                     "FROM gastos_items gi "
                     "LEFT JOIN gastos_categorias c1 ON gi.categoria1_id = c1.id "
                     "LEFT JOIN gastos_categorias c2 ON gi.categoria2_id = c2.id "
@@ -798,6 +811,7 @@ async def list_gastos(year: int = 0, month: int = 0, x_admin_key: str = Header("
                         "categoria1_id": r[4], "categoria1_nombre": r[5] or "",
                         "categoria1_color": r[6] or "#6b7280", "categoria1_icono": r[7] or "📌",
                         "categoria2_id": r[8], "categoria2_nombre": r[9] or "",
+                        "incluir_en_remuneraciones": r[10], "iva_incluido": r[11],
                     })
 
     def _build_row(r):
@@ -994,6 +1008,38 @@ async def delete_gasto(gasto_id: int, x_admin_key: str = Header("")):
                 cur.execute("DELETE FROM flujo_caja_movimientos WHERE id = ANY(%s)", (fc_ids,))
             conn.commit()
 
+    return {"ok": True}
+
+
+class GastoItemFlags(BaseModel):
+    incluir_en_remuneraciones: Optional[bool] = None
+    iva_incluido: Optional[bool] = None
+
+
+@gastos_router.patch("/api/admin/gastos/items/{item_id}")
+async def update_gasto_item_flags(item_id: int, body: GastoItemFlags, x_admin_key: str = Header("")):
+    """Toggle a single gastos_item's incluir_en_remuneraciones/iva_incluido
+    without resaving the whole gasto (update_gasto's _save_gastos_items
+    does a delete-all/insert-all of items, too heavy for one checkbox) —
+    used by both the Gastos form and the Remuneraciones boleta-detail
+    modal so the two stay on one persistence path."""
+    _check_auth(x_admin_key)
+    updates, params = [], []
+    if body.incluir_en_remuneraciones is not None:
+        updates.append("incluir_en_remuneraciones=%s")
+        params.append(body.incluir_en_remuneraciones)
+    if "iva_incluido" in body.model_fields_set:
+        updates.append("iva_incluido=%s")
+        params.append(body.iva_incluido)
+    if not updates:
+        raise HTTPException(status_code=400, detail="Nothing to update")
+    params.append(item_id)
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(f"UPDATE gastos_items SET {', '.join(updates)} WHERE id=%s", params)
+            if cur.rowcount == 0:
+                raise HTTPException(status_code=404, detail="Item no encontrado")
+        conn.commit()
     return {"ok": True}
 
 
