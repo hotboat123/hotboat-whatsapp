@@ -49,6 +49,11 @@ class Settings(BaseSettings):
     google_service_account_json: str = ""
     google_flujo_caja_sheet_id: str = "1-EMhpS4r2yfpCg-Rc2d1fBhcRdRNhedrGzCEqR95_U4"
 
+    # Google Sheets — read-only ingestion of Tomás's real finance ledger
+    # (app/booking/finanzas_movimientos_sync.py), reuses the same service
+    # account as above.
+    google_finanzas_sheet_id: str = "1uuRKhKRi3JfC8rxcs1bnA6I_apxfaB1jdsqeSUK2CFQ"
+
     # Bot
     bot_name: str = "Capitan HotBoat"
     business_name: str = "Hot Boat"
