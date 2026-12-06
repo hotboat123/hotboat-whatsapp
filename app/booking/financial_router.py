@@ -1140,6 +1140,24 @@ async def get_pnl(
     struct = get_financial_structure()
     period_days = (d_to - d_from).days + 1
 
+    # Pago por rol (cascada Vendedor → Ayudante → Assistant Manager →
+    # Manager) aplicado a la "Utilidad a Repartir" de cada día — se
+    # calcula una vez acá porque los mismos dicts de `days` son los que
+    # terminan tanto en `data` (vista diaria) como en el drill-down
+    # `days: [...]` de cada semana/mes (misma identidad de objeto).
+    from app.booking.remuneraciones_router import _get_cascada_config, _calc_remuneraciones_cascada
+    _cascada_config = _get_cascada_config()
+
+    def _attach_pago_roles(row: dict) -> None:
+        c = _calc_remuneraciones_cascada(row.get("net_income", 0), row.get("resultado", 0), _cascada_config)
+        row["pago_vendedor"] = c["pago_vendedores"]
+        row["pago_ayudante"] = c["pago_ayudantes"]
+        row["pago_assistant_manager"] = c["pago_assistant_manager"]
+        row["pago_manager"] = c["pago_manager"]
+
+    for d in days.values():
+        _attach_pago_roles(d)
+
     totals = {
         "n_reservas": sum(d["n_reservas"] for d in days.values()),
         "n_gift_cards": sum(d.get("n_gift_cards", 0) for d in days.values()),
@@ -1161,6 +1179,7 @@ async def get_pnl(
         "cv_extra": sum(d.get("cv_extra", 0) for d in days.values()),
         "resultado": sum(d["resultado"] for d in days.values()),
     }
+    _attach_pago_roles(totals)
 
     if view == "weekly":
         data = _aggregate_weeks(days)
@@ -1175,6 +1194,10 @@ async def get_pnl(
             m["days"] = [d for d in m["days"] if d_from_str <= d["fecha"] <= d_to_str]
     else:
         data = sorted(days.values(), key=lambda x: x["fecha"])
+
+    if view in ("weekly", "monthly"):
+        for row in data:
+            _attach_pago_roles(row)
 
     return {
         "view": view,
