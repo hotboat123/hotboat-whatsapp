@@ -94,66 +94,75 @@ def _check_and_alert_usage_threshold(provider: str, model: str, call_type: str) 
     """Email the owner once per calendar day the first time this
     (provider, model, call_type) crosses _USAGE_ALERT_THRESHOLD of its
     operator-entered daily limit (same limits as get_usage_limits(), set
-    from the "Uso de IA" admin card). A dedup flag in hotboat_settings,
-    keyed by today's date, is what keeps a busy afternoon from sending one
-    email per call once past the threshold — never raises, same
-    best-effort contract as log_usage() itself."""
+    from the "Uso de IA" admin card). A model can have more than one limit
+    configured at once (e.g. a token budget AND a request-count cap, since
+    some providers cap both independently) — each is checked and alerted on
+    its own, with its own dedup flag, so a model that's fine on tokens but
+    near its request cap (or vice versa) still gets a warning. A dedup flag
+    in hotboat_settings, keyed by today's date + metric, is what keeps a
+    busy afternoon from sending one email per call once past a threshold —
+    never raises, same best-effort contract as log_usage() itself."""
     try:
         key = f"{provider}:{model}:{call_type}"
         limit_cfg = get_usage_limits().get(key)
         if not limit_cfg:
             return
-        tokens_limit = limit_cfg.get("daily_tokens")
-        seconds_limit = limit_cfg.get("daily_seconds")
-        requests_limit = limit_cfg.get("daily_requests")
-        if not tokens_limit and not seconds_limit and not requests_limit:
+
+        metrics = []
+        if limit_cfg.get("daily_tokens"):
+            metrics.append(("tokens", limit_cfg["daily_tokens"]))
+        if limit_cfg.get("daily_seconds"):
+            metrics.append(("seconds", limit_cfg["daily_seconds"]))
+        if limit_cfg.get("daily_requests"):
+            metrics.append(("requests", limit_cfg["daily_requests"]))
+        if not metrics:
             return
 
         from app.booking.operator_settings import get_setting, set_setting
         from datetime import date
 
-        dedup_key = f"ai_usage_alert_50pct:{key}:{date.today().isoformat()}"
-        if get_setting(dedup_key, ""):
-            return  # already alerted today for this exact model
+        today = date.today().isoformat()
+        for metric, limit_val in metrics:
+            dedup_key = f"ai_usage_alert_50pct:{key}:{metric}:{today}"
+            if get_setting(dedup_key, ""):
+                continue  # already alerted today for this model+metric
 
-        with _get_conn() as conn:
-            with conn.cursor() as cur:
-                if tokens_limit:
-                    cur.execute(
-                        "SELECT COALESCE(SUM(total_tokens),0) FROM ai_usage_log "
-                        "WHERE provider=%s AND model=%s AND call_type=%s "
-                        "AND created_at >= date_trunc('day', NOW())",
-                        (provider, model, call_type),
-                    )
-                    used = cur.fetchone()[0]
-                    pct = used / tokens_limit if tokens_limit else 0
-                    usage_line = f"{used:,} / {tokens_limit:,} tokens".replace(",", ".")
-                elif seconds_limit:
-                    cur.execute(
-                        "SELECT COALESCE(SUM(audio_seconds),0) FROM ai_usage_log "
-                        "WHERE provider=%s AND model=%s AND call_type=%s "
-                        "AND created_at >= date_trunc('day', NOW())",
-                        (provider, model, call_type),
-                    )
-                    used = float(cur.fetchone()[0])
-                    pct = used / seconds_limit if seconds_limit else 0
-                    usage_line = f"{used:,.0f} / {seconds_limit:,.0f} segundos".replace(",", ".")
-                else:
-                    cur.execute(
-                        "SELECT COUNT(*) FROM ai_usage_log "
-                        "WHERE provider=%s AND model=%s AND call_type=%s "
-                        "AND created_at >= date_trunc('day', NOW())",
-                        (provider, model, call_type),
-                    )
-                    used = cur.fetchone()[0]
-                    pct = used / requests_limit if requests_limit else 0
-                    usage_line = f"{used:,} / {requests_limit:,} llamadas".replace(",", ".")
+            with _get_conn() as conn:
+                with conn.cursor() as cur:
+                    if metric == "tokens":
+                        cur.execute(
+                            "SELECT COALESCE(SUM(total_tokens),0) FROM ai_usage_log "
+                            "WHERE provider=%s AND model=%s AND call_type=%s "
+                            "AND created_at >= date_trunc('day', NOW())",
+                            (provider, model, call_type),
+                        )
+                        used = cur.fetchone()[0]
+                        usage_line = f"{used:,} / {limit_val:,} tokens".replace(",", ".")
+                    elif metric == "seconds":
+                        cur.execute(
+                            "SELECT COALESCE(SUM(audio_seconds),0) FROM ai_usage_log "
+                            "WHERE provider=%s AND model=%s AND call_type=%s "
+                            "AND created_at >= date_trunc('day', NOW())",
+                            (provider, model, call_type),
+                        )
+                        used = float(cur.fetchone()[0])
+                        usage_line = f"{used:,.0f} / {limit_val:,.0f} segundos".replace(",", ".")
+                    else:
+                        cur.execute(
+                            "SELECT COUNT(*) FROM ai_usage_log "
+                            "WHERE provider=%s AND model=%s AND call_type=%s "
+                            "AND created_at >= date_trunc('day', NOW())",
+                            (provider, model, call_type),
+                        )
+                        used = cur.fetchone()[0]
+                        usage_line = f"{used:,} / {limit_val:,} llamadas".replace(",", ".")
 
-        if pct < _USAGE_ALERT_THRESHOLD:
-            return
+            pct = used / limit_val if limit_val else 0
+            if pct < _USAGE_ALERT_THRESHOLD:
+                continue
 
-        set_setting(dedup_key, "1")
-        _send_usage_threshold_email(provider, model, call_type, pct, usage_line)
+            set_setting(dedup_key, "1")
+            _send_usage_threshold_email(provider, model, call_type, pct, usage_line)
     except Exception as e:
         logger.warning(f"ai_usage 50% threshold check failed (non-fatal): {e}")
 
