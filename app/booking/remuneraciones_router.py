@@ -489,28 +489,21 @@ def _costos_marcados_categorias_por_mes(d_from: date, d_to: date) -> Dict[str, L
     admin y en la Sheet. Las 2 columnas se devuelven por separado (no un
     solo "nombre") porque la misma categoria_2 bajo distinto categoria_1
     es algo distinto (ej. "Alimentación" aparece tanto bajo "Costos
-    Variables" como bajo "Sueldos")."""
-    sql = f"""
+    Variables" como bajo "Sueldos").
+
+    Devuelve el monto BRUTO (sin descontar ítems excluidos de boletas) —
+    el panel admin resta el total de _costos_marcados_excluido_total aparte
+    como una fila explícita ("Total costos" − "Costos descontados" = el
+    neto que sí usa la cascada de remuneraciones, vía
+    _costos_marcados_por_dia, que sí descuenta)."""
+    sql = """
         SELECT to_char(fm.fecha, 'YYYY-MM') AS mes,
                fm.categoria_1 AS categoria_1,
                fm.categoria_2 AS categoria_2,
-               COALESCE(SUM(GREATEST(fm.cargos - COALESCE(excl.excluido, 0), 0)), 0) AS monto
+               COALESCE(SUM(fm.cargos), 0) AS monto
         FROM finanzas_movimientos fm
         JOIN finanzas_categoria_flags f
           ON fm.categoria_1 = f.categoria_1 AND fm.categoria_2 = f.categoria_2
-        LEFT JOIN LATERAL (
-            SELECT g.id
-            FROM gastos g
-            WHERE g.fecha = fm.fecha AND ABS(g.monto - fm.cargos) <= {COSTOS_BOLETA_TOLERANCIA_MONTO}
-            ORDER BY ABS(g.monto - fm.cargos), g.id
-            LIMIT 1
-        ) gm ON TRUE
-        LEFT JOIN (
-            SELECT gasto_id, SUM(monto) AS excluido
-            FROM gastos_items
-            WHERE incluir_en_remuneraciones = FALSE
-            GROUP BY gasto_id
-        ) excl ON excl.gasto_id = gm.id
         WHERE fm.fecha BETWEEN %s AND %s
           AND fm.cargos IS NOT NULL AND fm.cargos > 0
           AND f.incluir_en_remuneraciones = TRUE
@@ -856,7 +849,7 @@ async def get_costos_marcados_movimientos(
         raise HTTPException(400, "Invalid date format, use YYYY-MM-DD")
     sql = f"""
         SELECT fm.fecha, fm.descripcion, fm.observaciones, fm.categoria_1, fm.categoria_2,
-               fm.cargos, COALESCE(excl.excluido, 0)
+               fm.cargos, COALESCE(excl.excluido, 0), (gm.id IS NOT NULL) AS tiene_boleta
         FROM finanzas_movimientos fm
         LEFT JOIN LATERAL (
             SELECT g.id
@@ -885,6 +878,7 @@ async def get_costos_marcados_movimientos(
             "categoria_1": r[3], "categoria_2": r[4],
             "monto": max(int(r[5] or 0) - int(r[6] or 0), 0),
             "monto_cargos": int(r[5] or 0), "excluido": int(r[6] or 0),
+            "tiene_boleta": bool(r[7]),
         }
         for r in rows
     ]}
