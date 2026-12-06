@@ -5793,9 +5793,13 @@ function renderRemMovimientosDetail(td, movs){
             <td style="padding:.3rem .5rem;color:var(--muted)">${escHtml(m.observaciones || '')}</td>
             <td style="padding:.3rem .5rem">${escHtml(m.categoria_1 || '')}</td>
             <td style="padding:.3rem .5rem">${escHtml(m.categoria_2 || '')}</td>
-            <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(m.monto)}</td>
+            <td style="padding:.3rem .5rem;text-align:right">${
+              m.excluido > 0
+                ? `<span style="text-decoration:line-through;color:var(--muted);font-size:.72rem">${fmtMoney(m.monto_cargos)}</span><br>${fmtMoney(m.monto)}<br><span style="color:#ef4444;font-size:.7rem">(-${fmtMoney(m.excluido)} excluido)</span>`
+                : fmtMoney(m.monto)
+            }</td>
             <td style="padding:.3rem .5rem">
-              <button onclick="openBoletaModal('${m.fecha}', ${m.monto})"
+              <button onclick="openBoletaModal('${m.fecha}', ${m.monto_cargos})"
                 style="background:none;border:1px solid var(--border);color:var(--muted);border-radius:6px;padding:.2rem .5rem;font-size:.72rem;cursor:pointer;white-space:nowrap">
                 🧾 Boleta
               </button>

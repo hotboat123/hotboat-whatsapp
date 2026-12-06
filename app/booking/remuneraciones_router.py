@@ -30,6 +30,13 @@ from app.booking.operator_settings import get_setting, set_setting
 logger = logging.getLogger(__name__)
 remuneraciones_router = APIRouter()
 
+# Tolerancia (en pesos) al emparejar un movimiento bancario con una boleta de
+# Gastos por fecha exacta + monto — absorbe diferencias de centavos/comisión
+# entre el monto cobrado (TEF/tarjeta) y el total de la boleta. Única fuente
+# de verdad: la usan tanto el endpoint de drill-down como el descuento de
+# ítems excluidos en "costos marcados".
+COSTOS_BOLETA_TOLERANCIA_MONTO = 100
+
 
 def _check_auth(key: str):
     pass  # Auth disabled (same as gastos_router/admin_router)
@@ -436,12 +443,34 @@ def _costos_marcados_por_dia(d_from: date, d_to: date) -> Dict[str, int]:
     "Finanzas_HotBoat_5" → "Movimientos" por finanzas_movimientos_sync.py)
     cuyo par (categoria_1, categoria_2) está marcado
     incluir_en_remuneraciones, agrupado por día — base única para las
-    vistas diaria/semanal/mensual (ver _build_series_diaria)."""
-    sql = """
-        SELECT to_char(fm.fecha, 'YYYY-MM-DD') AS dia, COALESCE(SUM(fm.cargos), 0)
+    vistas diaria/semanal/mensual (ver _build_series_diaria).
+
+    Por movimiento se resta el monto de los ítems de su boleta (Gastos)
+    marcados como NO considerados (ver toggle "Considerar como gasto" en
+    el drill-down de boleta) — la boleta se empareja por fecha exacta +
+    monto con tolerancia ±$100 (COSTOS_BOLETA_TOLERANCIA_MONTO, mismo
+    criterio que /api/admin/remuneraciones/boleta-por-movimiento). Nunca
+    se escribe nada de vuelta en finanzas_movimientos: el ajuste se
+    recalcula al vuelo en cada consulta."""
+    sql = f"""
+        SELECT to_char(fm.fecha, 'YYYY-MM-DD') AS dia,
+               COALESCE(SUM(GREATEST(fm.cargos - COALESCE(excl.excluido, 0), 0)), 0)
         FROM finanzas_movimientos fm
         JOIN finanzas_categoria_flags f
           ON fm.categoria_1 = f.categoria_1 AND fm.categoria_2 = f.categoria_2
+        LEFT JOIN LATERAL (
+            SELECT g.id
+            FROM gastos g
+            WHERE g.fecha = fm.fecha AND ABS(g.monto - fm.cargos) <= {COSTOS_BOLETA_TOLERANCIA_MONTO}
+            ORDER BY ABS(g.monto - fm.cargos), g.id
+            LIMIT 1
+        ) gm ON TRUE
+        LEFT JOIN (
+            SELECT gasto_id, SUM(monto) AS excluido
+            FROM gastos_items
+            WHERE incluir_en_remuneraciones = FALSE
+            GROUP BY gasto_id
+        ) excl ON excl.gasto_id = gm.id
         WHERE fm.fecha BETWEEN %s AND %s
           AND fm.cargos IS NOT NULL AND fm.cargos > 0
           AND f.incluir_en_remuneraciones = TRUE
@@ -461,14 +490,27 @@ def _costos_marcados_categorias_por_mes(d_from: date, d_to: date) -> Dict[str, L
     solo "nombre") porque la misma categoria_2 bajo distinto categoria_1
     es algo distinto (ej. "Alimentación" aparece tanto bajo "Costos
     Variables" como bajo "Sueldos")."""
-    sql = """
+    sql = f"""
         SELECT to_char(fm.fecha, 'YYYY-MM') AS mes,
                fm.categoria_1 AS categoria_1,
                fm.categoria_2 AS categoria_2,
-               COALESCE(SUM(fm.cargos), 0) AS monto
+               COALESCE(SUM(GREATEST(fm.cargos - COALESCE(excl.excluido, 0), 0)), 0) AS monto
         FROM finanzas_movimientos fm
         JOIN finanzas_categoria_flags f
           ON fm.categoria_1 = f.categoria_1 AND fm.categoria_2 = f.categoria_2
+        LEFT JOIN LATERAL (
+            SELECT g.id
+            FROM gastos g
+            WHERE g.fecha = fm.fecha AND ABS(g.monto - fm.cargos) <= {COSTOS_BOLETA_TOLERANCIA_MONTO}
+            ORDER BY ABS(g.monto - fm.cargos), g.id
+            LIMIT 1
+        ) gm ON TRUE
+        LEFT JOIN (
+            SELECT gasto_id, SUM(monto) AS excluido
+            FROM gastos_items
+            WHERE incluir_en_remuneraciones = FALSE
+            GROUP BY gasto_id
+        ) excl ON excl.gasto_id = gm.id
         WHERE fm.fecha BETWEEN %s AND %s
           AND fm.cargos IS NOT NULL AND fm.cargos > 0
           AND f.incluir_en_remuneraciones = TRUE
@@ -714,28 +756,47 @@ async def get_costos_marcados_movimientos(
     x_admin_key: str = Header(""),
 ):
     """Movimientos individuales detrás de una fila del desglose de costos
-    marcados — para el clic-para-expandir del panel admin."""
+    marcados — para el clic-para-expandir del panel admin. "monto" ya viene
+    neto de los ítems que se marcaron como no-considerados en la boleta
+    emparejada (ver COSTOS_BOLETA_TOLERANCIA_MONTO); "monto_cargos"/"excluido"
+    se incluyen aparte para que la fila se explique sola cuando hay un ajuste."""
     _check_auth(x_admin_key)
     try:
         d_from = date.fromisoformat(date_from)
         d_to = date.fromisoformat(date_to)
     except ValueError:
         raise HTTPException(400, "Invalid date format, use YYYY-MM-DD")
+    sql = f"""
+        SELECT fm.fecha, fm.descripcion, fm.observaciones, fm.categoria_1, fm.categoria_2,
+               fm.cargos, COALESCE(excl.excluido, 0)
+        FROM finanzas_movimientos fm
+        LEFT JOIN LATERAL (
+            SELECT g.id
+            FROM gastos g
+            WHERE g.fecha = fm.fecha AND ABS(g.monto - fm.cargos) <= {COSTOS_BOLETA_TOLERANCIA_MONTO}
+            ORDER BY ABS(g.monto - fm.cargos), g.id
+            LIMIT 1
+        ) gm ON TRUE
+        LEFT JOIN (
+            SELECT gasto_id, SUM(monto) AS excluido
+            FROM gastos_items
+            WHERE incluir_en_remuneraciones = FALSE
+            GROUP BY gasto_id
+        ) excl ON excl.gasto_id = gm.id
+        WHERE fm.fecha BETWEEN %s AND %s AND fm.categoria_1 = %s AND fm.categoria_2 = %s
+          AND fm.cargos IS NOT NULL AND fm.cargos > 0
+        ORDER BY fm.fecha
+    """
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                "SELECT fecha, descripcion, observaciones, categoria_1, categoria_2, cargos "
-                "FROM finanzas_movimientos "
-                "WHERE fecha BETWEEN %s AND %s AND categoria_1 = %s AND categoria_2 = %s "
-                "AND cargos IS NOT NULL AND cargos > 0 "
-                "ORDER BY fecha",
-                (d_from, d_to, categoria_1, categoria_2),
-            )
+            cur.execute(sql, (d_from, d_to, categoria_1, categoria_2))
             rows = cur.fetchall()
     return {"ok": True, "movimientos": [
         {
             "fecha": str(r[0]), "descripcion": r[1], "observaciones": r[2],
-            "categoria_1": r[3], "categoria_2": r[4], "monto": int(r[5] or 0),
+            "categoria_1": r[3], "categoria_2": r[4],
+            "monto": max(int(r[5] or 0) - int(r[6] or 0), 0),
+            "monto_cargos": int(r[5] or 0), "excluido": int(r[6] or 0),
         }
         for r in rows
     ]}
@@ -763,14 +824,13 @@ async def get_boleta_por_movimiento(
         d = date.fromisoformat(fecha)
     except ValueError:
         raise HTTPException(400, "Invalid date format, use YYYY-MM-DD")
-    TOLERANCIA_MONTO = 100
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 "SELECT g.id, g.fecha, g.monto, g.descripcion, g.comercio, g.tipo_documento "
                 "FROM gastos g WHERE g.fecha=%s AND ABS(g.monto - %s) <= %s "
                 "ORDER BY ABS(g.monto - %s), g.id",
-                (d, monto, TOLERANCIA_MONTO, monto),
+                (d, monto, COSTOS_BOLETA_TOLERANCIA_MONTO, monto),
             )
             gastos_rows = cur.fetchall()
             gastos_ids = [r[0] for r in gastos_rows]
