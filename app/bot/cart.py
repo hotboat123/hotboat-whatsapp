@@ -15,6 +15,31 @@ CHILE_TZ = ZoneInfo("America/Santiago")
 
 logger = logging.getLogger(__name__)
 
+# Minimum lead time required before a reservation's start time. Shared by
+# every place that parses a date/time from free text — conversation.py's
+# scripted chain had this threshold and its hours-ahead arithmetic
+# copy-pasted independently in 4 separate spots (found 2026-12 while
+# consolidating this for the agentic tool-calling path, see
+# app/bot/ai_tools.py's add_reservation_to_cart) — now there is exactly one
+# source of truth instead of 4 copies that could silently drift apart.
+MIN_ADVANCE_HOURS = 4
+
+
+def hours_until_reservation(reservation_datetime: datetime, now: Optional[datetime] = None) -> float:
+    """Hours between `now` and `reservation_datetime` (both must be
+    timezone-aware — pytz or zoneinfo both work, Python compares via UTC
+    either way). Negative means the reservation time has already passed."""
+    if now is None:
+        now = datetime.now(CHILE_TZ)
+    return (reservation_datetime - now).total_seconds() / 3600
+
+
+def is_reservation_too_soon(reservation_datetime: datetime, now: Optional[datetime] = None) -> tuple:
+    """(too_soon: bool, hours_ahead: float). too_soon is True when the
+    reservation starts less than MIN_ADVANCE_HOURS from `now`."""
+    hours_ahead = hours_until_reservation(reservation_datetime, now)
+    return hours_ahead < MIN_ADVANCE_HOURS, hours_ahead
+
 _CART_LABELS = {
     "es": {
         "title": "🛒 *Tu Carrito HotBoat*",

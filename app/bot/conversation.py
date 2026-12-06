@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from app.bot.availability import AvailabilityChecker, SPANISH_MONTHS, CHILE_TZ
 from app.bot.faq import FAQHandler
 from app.bot.accommodations import accommodations_handler, get_accommodations_handler
-from app.bot.cart import CartManager, CartItem
+from app.bot.cart import CartManager, CartItem, is_reservation_too_soon
 from app.bot.translations import (
     get_text,
     detect_language_command,
@@ -689,7 +689,7 @@ class ConversationManager:
             # A/B test: make this lead's assigned variant (if any) available
             # to every get_text()/get_bot_response() call for the rest of
             # this message via a contextvar — see app/bot/variant_overrides.py.
-            from app.bot.variant_overrides import set_current_variant, get_disabled_triggers, get_current_ai_model
+            from app.bot.variant_overrides import set_current_variant, get_disabled_triggers, get_current_ai_model, get_current_agentic_tools
             set_current_variant(metadata.get("bot_variant"))
 
             # Check if it's the first message - send welcome message
@@ -790,6 +790,23 @@ class ConversationManager:
                         f"Lead phrase in {inferred_language}; sending main menu ({from_number})"
                     )
                     response = self._get_main_menu_message(inferred_language)
+            # PRIORITY 0.6: agentic dispatch (bot_ab_variants.agentic_tools=TRUE,
+            # see app/bot/ai_tools.py and _try_agentic_ai's docstring) — for
+            # these variants ONLY, the AI with real tool-calling replaces the
+            # rest of this scripted chain (menus/FAQ/cart/flows) as the
+            # primary responder, instead of being the last-resort fallback
+            # at the bottom of this function. Deliberately placed before the
+            # welcome menu too, so even a first message goes straight to the
+            # model. Falls through to the normal scripted chain below (same
+            # safety net as _try_ai_fallback) whenever no model is
+            # configured, the language isn't Spanish, or the call fails.
+            elif get_current_agentic_tools() and (
+                agentic_response := await self._try_agentic_ai(
+                    message_text, conversation, contact_name, metadata.get("language", "es"), from_number,
+                )
+            ) is not None:
+                logger.info("Agentic AI handled message")
+                response = agentic_response
             elif is_first and not _first_message_flow_already_active and _show_welcome_menu_for_lead:
                 logger.info("First message - sending welcome menu")
                 metadata["language_selected"] = True
@@ -1439,13 +1456,13 @@ Yo lo agrego automáticamente al carrito y luego puedes:
             if not picked:
                 return None
             provider, model = picked
-            if provider not in ("groq", "gemini"):
+            if provider not in ("groq", "gemini", "cerebras", "openrouter"):
                 logger.warning(f"AI fallback: unsupported provider '{provider}' for this variant, skipping")
                 return None
 
-            from app.bot.ai_handler import AIHandler
+            from app.bot.ai_handler import generate_response_with_fallback
             from app.bot.variant_overrides import get_current_system_prompt
-            handler = AIHandler(model=model, custom_prompt=get_current_system_prompt(), provider=provider)
+            custom_prompt = get_current_system_prompt()
             history = conversation.get("messages", [])[-10:]
             # Defensive: Groq/Gemini's chat API 400s on any "content" that
             # isn't a string or list of parts. Conversations persisted before
@@ -1476,8 +1493,12 @@ Yo lo agrego automáticamente al carrito y luego puedes:
                 except Exception as avail_exc:
                     logger.warning(f"AI fallback: availability lookup failed, continuing without it: {avail_exc}")
 
-            ai_text = await handler.generate_response(message_text, history, contact_name, extra_context=extra_context)
-            if not ai_text or ai_text.startswith("🥬 ¡Ahoy, grumete! ⚓"):  # that prefix marks AIHandler's own error fallback
+            ai_text = await generate_response_with_fallback(
+                message_text, history, contact_name,
+                provider=provider, model=model, custom_prompt=custom_prompt,
+                extra_context=extra_context,
+            )
+            if not ai_text:  # every provider in the fallback chain failed
                 return None
 
             message_lower = message_text.lower()
@@ -1523,6 +1544,68 @@ Yo lo agrego automáticamente al carrito y luego puedes:
             return ai_text
         except Exception as e:
             logger.warning(f"AI fallback failed, using main menu instead: {e}")
+            return None
+
+    async def _try_agentic_ai(
+        self, message_text: str, conversation: dict, contact_name: str, language: str, from_number: str,
+    ) -> Optional[str]:
+        """Agentic counterpart to _try_ai_fallback() above — for variants
+        with bot_ab_variants.agentic_tools=TRUE only (see
+        variant_overrides.get_current_agentic_tools() and
+        app/bot/ai_tools.py). The AI gets real tool-calling (reservations,
+        cart, availability, human handoff) instead of being a last-resort
+        fallback after the scripted dispatch chain.
+
+        As of this writing this method exists but is NOT yet wired into
+        _process_message_impl()'s dispatch — that's a deliberate next step
+        (plan Hito 2), done only after this is verified standalone with a
+        test harness, never live traffic. Calling it directly is how that
+        verification happens.
+
+        Unlike _try_ai_fallback, this never pre-fetches availability as
+        extra_context — the model calls check_availability itself as a tool
+        when it actually needs it. Returns None (same safety net as
+        _try_ai_fallback) whenever no model is configured, the language
+        isn't Spanish, or the call fails for any reason — must never be
+        able to break the bot, only enrich/replace its reply.
+        """
+        if language != "es":
+            return None
+        try:
+            from app.bot.variant_overrides import get_current_ai_model
+            picked = get_current_ai_model()
+            if not picked:
+                return None
+            provider, model = picked
+
+            from app.bot.ai_handler import generate_response_with_fallback
+            from app.bot.variant_overrides import get_current_system_prompt
+            custom_prompt = get_current_system_prompt()
+            history = conversation.get("messages", [])[-10:]
+            # Same defensive coercion as _try_ai_fallback — see its comment.
+            for h in history:
+                content = h.get("content")
+                if isinstance(content, dict):
+                    h["content"] = "\n\n".join(content.get("messages", [])) or str(content)
+                elif content is not None and not isinstance(content, (str, list)):
+                    h["content"] = str(content)
+
+            tool_context = {
+                "cm": self,
+                "phone_number": from_number,
+                "contact_name": contact_name,
+                "language": language,
+            }
+            ai_text = await generate_response_with_fallback(
+                message_text, history, contact_name,
+                provider=provider, model=model, custom_prompt=custom_prompt,
+                agentic=True, tool_context=tool_context,
+            )
+            if not ai_text:  # every provider in the fallback chain failed
+                return None
+            return ai_text
+        except Exception as e:
+            logger.warning(f"Agentic AI failed, falling back to scripted chain: {e}")
             return None
 
     def _get_main_menu_message(self, language: str = "es") -> str:
@@ -2608,8 +2691,8 @@ Escribe el número que prefieras 🚤"""
             hour = int(time.split(':')[0])
             reservation_datetime = target_date.replace(hour=hour, minute=0, second=0, microsecond=0)
             
-            hours_ahead = (reservation_datetime - now).total_seconds() / 3600
-            if hours_ahead < 4:
+            too_soon, hours_ahead = is_reservation_too_soon(reservation_datetime, now)
+            if too_soon:
                 logger.info(f"Reservation too soon: {hours_ahead:.1f} hours ahead (minimum 4 hours required)")
                 return f"""⏰ *Lo siento, grumete*
 
@@ -2787,9 +2870,9 @@ Por favor, elige un horario con al menos 4 horas de anticipación 🚤"""
                     continue
                 
                 reservation_datetime = target_date.replace(hour=hour, minute=minutes, second=0, microsecond=0)
-                hours_ahead = (reservation_datetime - now).total_seconds() / 3600
-                
-                if hours_ahead < 4:
+                too_soon, hours_ahead = is_reservation_too_soon(reservation_datetime, now)
+
+                if too_soon:
                     logger.info(f"Date/time too soon: {hours_ahead:.1f} hours ahead (minimum 4 hours required)")
                     continue
                 
@@ -3111,8 +3194,8 @@ Por favor, elige un horario con al menos 4 horas de anticipación 🚤"""
             hour, minute = map(int, normalized_time.split(":"))
             reservation_datetime = date_obj.replace(hour=hour, minute=minute)
             now = datetime.now(CHILE_TZ)
-            hours_ahead = (reservation_datetime - now).total_seconds() / 3600
-            if hours_ahead < 4:
+            too_soon, hours_ahead = is_reservation_too_soon(reservation_datetime, now)
+            if too_soon:
                 return get_text("time_too_soon", language)
         except Exception as exc:
             logger.warning(f"Error validating reservation datetime: {exc}")
@@ -4906,8 +4989,8 @@ Precio: $3,500 c/u
                         reservation_datetime = target_date.replace(hour=time_hour, minute=0, second=0, microsecond=0)
                         
                         # Validate minimum 4 hours advance booking
-                        hours_ahead = (reservation_datetime - now).total_seconds() / 3600
-                        if hours_ahead < 4:
+                        too_soon, hours_ahead = is_reservation_too_soon(reservation_datetime, now)
+                        if too_soon:
                             logger.info(f"Reservation too soon: {hours_ahead:.1f} hours ahead (minimum 4 hours required)")
                             # Return None to reject this reservation - will be caught and user notified
                             continue

@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     # see app/bot/ai_handler.py's _PROVIDER_ENDPOINTS)
     cerebras_api_key: str = ""
 
+    # AI chat — OpenRouter (added 2026-12 for high-season headroom: one key
+    # gives access to many open-weight models; the free ones rotate, so
+    # which exact models we use can go stale — see _PROVIDER_ENDPOINTS and
+    # the "ia_openrouter_*" bot_ab_variants rows for the current picks)
+    openrouter_api_key: str = ""
+
     # AI Vision — Anthropic Claude (receipt scanning)
     anthropic_api_key: str = ""
 

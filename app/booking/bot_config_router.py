@@ -184,6 +184,15 @@ def _ensure_tables():
                     # weight/total share over time, same as before, but in a
                     # predictable rotation instead of a coin flip.
                     "rr_current_weight DOUBLE PRECISION NOT NULL DEFAULT 0",
+                    # TRUE = esta variante usa el camino "agéntico": la IA
+                    # responde con tool-calling real (puede agregar al
+                    # carrito, consultar disponibilidad, pedir el traspaso a
+                    # Capitán Tomás) en vez de la cadena de ~25 ramas
+                    # scripteadas de ConversationManager._process_message_impl.
+                    # FALSE (default) = comportamiento de siempre, sin cambio
+                    # para ninguna variante existente — ver
+                    # app/bot/ai_tools.py y ConversationManager._try_agentic_ai.
+                    "agentic_tools BOOLEAN NOT NULL DEFAULT FALSE",
                 ]:
                     try:
                         cur.execute(f"ALTER TABLE bot_ab_variants ADD COLUMN IF NOT EXISTS {col_def}")
@@ -606,6 +615,7 @@ class VariantUpdate(BaseModel):
     system_prompt: Optional[str] = None
     show_welcome_menu: Optional[bool] = None
     is_human: Optional[bool] = None
+    agentic_tools: Optional[bool] = None
     # No Optional[int]=None aquí a propósito: no hay forma de distinguir "no
     # tocar este campo" de "bórralo (vuelve a sin restricción)" con el mismo
     # tipo. clear_schedule=True es la señal explícita para lo segundo — ver
@@ -725,7 +735,7 @@ async def list_ab_variants():
                     SELECT v.id, v.variant_key, v.label, v.is_active, v.created_at,
                            COUNT(o.id) AS override_count, v.weight, v.ai_provider, v.ai_model,
                            v.disabled_triggers, v.system_prompt, v.show_welcome_menu, v.is_human,
-                           v.schedule_start_hour, v.schedule_end_hour, v.welcome_message
+                           v.schedule_start_hour, v.schedule_end_hour, v.welcome_message, v.agentic_tools
                     FROM bot_ab_variants v
                     LEFT JOIN bot_message_overrides o ON o.variant_key = v.variant_key
                     GROUP BY v.id
@@ -748,6 +758,7 @@ async def list_ab_variants():
                     "schedule_start_hour": r[13],
                     "schedule_end_hour": r[14],
                     "welcome_message": r[15],
+                    "agentic_tools": bool(r[16]),
                     # Vacío cuando no hay texto propio guardado — el admin UI
                     # usa esto solo como placeholder/prefill, nunca lo
                     # confunde con un valor guardado.
@@ -817,6 +828,8 @@ async def update_ab_variant(variant_id: int, data: VariantUpdate):
                     cur.execute("UPDATE bot_ab_variants SET show_welcome_menu = %s WHERE id = %s", (data.show_welcome_menu, variant_id))
                 if data.is_human is not None:
                     cur.execute("UPDATE bot_ab_variants SET is_human = %s WHERE id = %s", (data.is_human, variant_id))
+                if data.agentic_tools is not None:
+                    cur.execute("UPDATE bot_ab_variants SET agentic_tools = %s WHERE id = %s", (data.agentic_tools, variant_id))
                 if data.clear_schedule:
                     cur.execute(
                         "UPDATE bot_ab_variants SET schedule_start_hour = NULL, schedule_end_hour = NULL WHERE id = %s",

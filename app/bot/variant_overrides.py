@@ -39,6 +39,13 @@ _ai_model_cache_loaded_at: float = 0.0
 _disabled_triggers_cache: dict[str, FrozenSet[str]] = {}
 _disabled_triggers_cache_loaded_at: float = 0.0
 
+# Separate cache for which variants use the agentic (real tool-calling) AI
+# path instead of ConversationManager's scripted dispatch chain — see
+# get_current_agentic_tools() and app/bot/ai_tools.py. Only variants with
+# agentic_tools=TRUE are stored (the common case is FALSE/default).
+_agentic_tools_cache: FrozenSet[str] = frozenset()
+_agentic_tools_cache_loaded_at: float = 0.0
+
 # Separate cache for a variant's custom AI system-prompt body — see
 # get_current_system_prompt().
 _system_prompt_cache: dict[str, str] = {}
@@ -101,7 +108,7 @@ def invalidate_cache() -> None:
     get_disabled_triggers() call to reload from DB. Called by the admin save/
     delete endpoints so edits are visible on the very next message instead of
     waiting out the TTL."""
-    global _cache_loaded_at, _ai_model_cache_loaded_at, _disabled_triggers_cache_loaded_at, _system_prompt_cache_loaded_at, _menu_disabled_cache_loaded_at, _label_cache_loaded_at, _schedule_cache_loaded_at
+    global _cache_loaded_at, _ai_model_cache_loaded_at, _disabled_triggers_cache_loaded_at, _system_prompt_cache_loaded_at, _menu_disabled_cache_loaded_at, _label_cache_loaded_at, _schedule_cache_loaded_at, _agentic_tools_cache_loaded_at
     _cache_loaded_at = 0.0
     _ai_model_cache_loaded_at = 0.0
     _disabled_triggers_cache_loaded_at = 0.0
@@ -109,6 +116,7 @@ def invalidate_cache() -> None:
     _menu_disabled_cache_loaded_at = 0.0
     _label_cache_loaded_at = 0.0
     _schedule_cache_loaded_at = 0.0
+    _agentic_tools_cache_loaded_at = 0.0
 
 
 def _reload_ai_model_cache() -> None:
@@ -143,6 +151,37 @@ def get_current_ai_model() -> Optional[Tuple[str, str]]:
     if time.monotonic() - _ai_model_cache_loaded_at > _CACHE_TTL_SECONDS:
         _reload_ai_model_cache()
     return _ai_model_cache.get(variant_key)
+
+
+def _reload_agentic_tools_cache() -> None:
+    global _agentic_tools_cache, _agentic_tools_cache_loaded_at
+    from app.db.connection import get_connection
+
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT variant_key FROM bot_ab_variants WHERE agentic_tools = TRUE"
+                )
+                rows = cur.fetchall()
+        _agentic_tools_cache = frozenset(r[0] for r in rows)
+        _agentic_tools_cache_loaded_at = time.monotonic()
+    except Exception as e:
+        logger.warning(f"Failed to load bot_ab_variants agentic_tools cache: {e}")
+        _agentic_tools_cache = frozenset()
+
+
+def get_current_agentic_tools() -> bool:
+    """True if the current lead's variant uses the agentic (real
+    tool-calling) AI path — see app/bot/ai_tools.py and
+    ConversationManager._try_agentic_ai(). False (default) = today's
+    scripted-dispatch-chain-with-AI-fallback behavior, unchanged."""
+    variant_key = _current_variant.get()
+    if not variant_key:
+        return False
+    if time.monotonic() - _agentic_tools_cache_loaded_at > _CACHE_TTL_SECONDS:
+        _reload_agentic_tools_cache()
+    return variant_key in _agentic_tools_cache
 
 
 def _reload_disabled_triggers_cache() -> None:
