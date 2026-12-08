@@ -621,29 +621,34 @@ async def scan_receipt(body: ScanRequest, x_admin_key: str = Header("")):
         "4) si la boleta detalla varios productos/artículos distintos (como una factura de ferretería "
         "o un supermercado con una línea por producto), una lista 'items' con un objeto por producto: "
         "su descripción (nombre del artículo tal como aparece), la cantidad de unidades compradas de "
-        "ese producto ('cantidad', normalmente 1 — fíjate si la línea muestra algo como '2x', '2 UN' "
-        "o dos veces el mismo producto) y 'monto', que es SIEMPRE el total de esa línea (cantidad × "
-        "precio unitario), nunca el precio de una sola unidad si se compró más de una. Si la boleta es "
-        "de un solo producto o no se distinguen líneas, deja 'items' como lista vacía []. "
+        "ese producto ('cantidad') y 'monto', que es SIEMPRE el total de esa línea (cantidad × precio "
+        "unitario), nunca el precio de una sola unidad si se compró más de una. Las boletas chilenas de "
+        "supermercado suelen mostrar la cantidad como un número suelto antes o después de la "
+        "descripción (ej. '2' o '2x' en su propia columna, o repetido dos veces el mismo producto); "
+        "mira con atención esa zona de cada línea antes de asumir 'cantidad': 1. Si la boleta es de un "
+        "solo producto o no se distinguen líneas, deja 'items' como lista vacía []. "
         "Responde SOLO con JSON válido sin texto ni comillas adicionales: "
         '{"monto": 12500, "comercio": "Copec Av. Principal", "fecha": "2024-01-15", '
         '"items": [{"descripcion": "Bencina 95", "cantidad": 1, "monto": 12500}, '
         '{"descripcion": "Mermelada Cuca", "cantidad": 2, "monto": 7546}]}'
     )
 
-    # Re-compress image to ≤800px JPEG before sending — keeps token count low
+    # Re-compress image before sending. 800px was too small to read a dense
+    # supermarket receipt's quantity column (cantidad kept coming back as 1
+    # even when the line clearly showed "2x") — 1400px + higher JPEG quality
+    # trades a bit more token cost for legibility on long itemized receipts.
     try:
         from PIL import Image as PilImage
         import io
         img_bytes = base64.b64decode(body.imagen_base64)
         pil_img = PilImage.open(io.BytesIO(img_bytes)).convert("RGB")
-        MAX_SCAN_PX = 800
+        MAX_SCAN_PX = 1400
         w, h = pil_img.size
         if w > MAX_SCAN_PX or h > MAX_SCAN_PX:
             scale = MAX_SCAN_PX / max(w, h)
             pil_img = pil_img.resize((int(w * scale), int(h * scale)), PilImage.LANCZOS)
         buf = io.BytesIO()
-        pil_img.save(buf, format="JPEG", quality=60, optimize=True)
+        pil_img.save(buf, format="JPEG", quality=78, optimize=True)
         scan_b64 = base64.b64encode(buf.getvalue()).decode()
     except Exception:
         scan_b64 = body.imagen_base64
