@@ -5855,6 +5855,7 @@ function renderRemMovimientosDetail(td, movs){
         <th style="padding:.3rem .5rem">Categoría 1</th>
         <th style="padding:.3rem .5rem">Categoría 2</th>
         <th style="padding:.3rem .5rem;text-align:right">Monto</th>
+        <th style="padding:.3rem .5rem;text-align:right" title="Monto con el IVA recuperable ya restado si este movimiento está marcado 'factura'">Monto facturado</th>
         <th style="padding:.3rem .5rem">Boleta</th>
       </tr></thead>
       <tbody>
@@ -5870,6 +5871,7 @@ function renderRemMovimientosDetail(td, movs){
                 ? `<span style="text-decoration:line-through;color:var(--muted);font-size:.72rem">${fmtMoney(m.monto_cargos)}</span><br>${fmtMoney(m.monto)}<br><span style="color:#ef4444;font-size:.7rem">(-${fmtMoney(m.excluido)} excluido)</span>`
                 : fmtMoney(m.monto)
             }</td>
+            <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(m.monto_facturado)}</td>
             <td style="padding:.3rem .5rem">
               <button onclick="openBoletaModal('${m.fecha}', ${m.monto_cargos})"
                 title="${m.tiene_boleta ? 'Boleta encontrada' : 'Sin boleta vinculada — clic para crear una'}"

@@ -885,7 +885,10 @@ async def get_costos_marcados_movimientos(
     marcados — para el clic-para-expandir del panel admin. "monto" ya viene
     neto de los ítems que se marcaron como no-considerados en la boleta
     emparejada (ver COSTOS_BOLETA_TOLERANCIA_MONTO); "monto_cargos"/"excluido"
-    se incluyen aparte para que la fila se explique sola cuando hay un ajuste."""
+    se incluyen aparte para que la fila se explique sola cuando hay un ajuste.
+    "monto_facturado" es ese mismo neto con el IVA recuperable restado si el
+    movimiento viene marcado "factura" (ver _iva_strip_sql) — mismo ajuste,
+    fila por fila, que ya se ve agregado en el desglose por categoría."""
     _check_auth(x_admin_key)
     try:
         d_from = date.fromisoformat(date_from)
@@ -894,7 +897,8 @@ async def get_costos_marcados_movimientos(
         raise HTTPException(400, "Invalid date format, use YYYY-MM-DD")
     sql = f"""
         SELECT fm.fecha, fm.descripcion, fm.observaciones, fm.categoria_1, fm.categoria_2,
-               fm.cargos, COALESCE(excl.excluido, 0), (gm.id IS NOT NULL) AS tiene_boleta
+               fm.cargos, COALESCE(excl.excluido, 0), (gm.id IS NOT NULL) AS tiene_boleta,
+               {_iva_strip_sql('GREATEST(fm.cargos - COALESCE(excl.excluido, 0), 0)')} AS monto_facturado
         FROM finanzas_movimientos fm
         LEFT JOIN LATERAL (
             SELECT g.id
@@ -923,7 +927,7 @@ async def get_costos_marcados_movimientos(
             "categoria_1": r[3], "categoria_2": r[4],
             "monto": max(int(r[5] or 0) - int(r[6] or 0), 0),
             "monto_cargos": int(r[5] or 0), "excluido": int(r[6] or 0),
-            "tiene_boleta": bool(r[7]),
+            "tiene_boleta": bool(r[7]), "monto_facturado": int(r[8] or 0),
         }
         for r in rows
     ]}
