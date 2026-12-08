@@ -291,6 +291,21 @@ async def backfill_monto_boleta(x_admin_key: str = Header("")):
     return _backfill()
 
 
+@flujo_caja_router.get("/api/admin/flujo-caja/debug-sheet")
+async def debug_sheet(x_admin_key: str = Header("")):
+    """Diagnóstico: devuelve el encabezado real y unas filas de datos tal
+    como están HOY en el Sheet (no en la BD) — para confirmar que K/L/M
+    realmente llegaron a las celdas correctas."""
+    _check_auth(x_admin_key)
+    from app.booking.sheets_sync import _get_sheet
+    ws = _get_sheet()
+    if ws is None:
+        return {"skipped": True, "reason": "sin credenciales/Sheet configurado"}
+    header = ws.row_values(1)
+    sample = ws.get("A2:M6")
+    return {"header": header, "sample_rows": sample}
+
+
 @flujo_caja_router.get("/api/admin/flujo-caja/producto-defaults")
 async def list_producto_defaults(x_admin_key: str = Header("")):
     _check_auth(x_admin_key)
