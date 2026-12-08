@@ -94,15 +94,22 @@ def push_row(mov_id: int) -> None:
                 sheet_row = r[10]
                 monto_boleta = r[11]
                 values = _row_values(mov)
+                monto_boleta_str = str(monto_boleta) if monto_boleta is not None else ""
 
                 if sheet_row:
-                    ws.update(f"A{sheet_row}:{LAST_COL}{sheet_row}", [values])
+                    # Una sola llamada a la API para A:J + K — el cupo de escrituras
+                    # por minuto de Sheets se agota rápido si cada fila hace 2 llamadas
+                    # (ver backfill_monto_boleta, que pegó justo en ese límite).
+                    ws.batch_update([
+                        {"range": f"A{sheet_row}:{LAST_COL}{sheet_row}", "values": [values]},
+                        {"range": f"{MONTO_BOLETA_COL}{sheet_row}", "values": [[monto_boleta_str]]},
+                    ])
                 else:
                     ws.append_row(values, value_input_option="USER_ENTERED")
                     # Row count right after append — safe because this whole
                     # function only runs on the single scheduler-lock winner.
                     sheet_row = len(ws.get_all_values())
-                ws.update(f"{MONTO_BOLETA_COL}{sheet_row}", [[str(monto_boleta) if monto_boleta is not None else ""]])
+                    ws.update(f"{MONTO_BOLETA_COL}{sheet_row}", [[monto_boleta_str]])
 
                 cur.execute(
                     "UPDATE flujo_caja_movimientos SET sheet_row=%s, "
@@ -273,14 +280,19 @@ def backfill_monto_boleta() -> dict:
                 "WHERE fm.sheet_row IS NOT NULL ORDER BY fm.sheet_row"
             )
             rows = cur.fetchall()
-    written = 0
-    first_error = None
-    for sheet_row, monto in rows:
-        try:
-            ws.update(f"{MONTO_BOLETA_COL}{sheet_row}", [[str(monto)]])
-            written += 1
-        except Exception as e:
-            logger.error(f"backfill_monto_boleta: fila {sheet_row} falló: {e}")
-            if first_error is None:
-                first_error = f"fila {sheet_row}: {e}"
-    return {"rows_written": written, "rows_total": len(rows), "first_error": first_error}
+    if not rows:
+        return {"rows_written": 0, "rows_total": 0}
+
+    # Una sola llamada a la API para todas las filas — individual (como antes)
+    # pega directo en el cupo de escrituras por minuto de Sheets apenas hay
+    # más de un puñado de filas (confirmado: 429 "Write requests per minute").
+    data = [
+        {"range": f"{MONTO_BOLETA_COL}{sheet_row}", "values": [[str(monto)]]}
+        for sheet_row, monto in rows
+    ]
+    try:
+        ws.batch_update(data)
+        return {"rows_written": len(rows), "rows_total": len(rows)}
+    except Exception as e:
+        logger.error(f"backfill_monto_boleta: batch_update falló: {e}")
+        return {"rows_written": 0, "rows_total": len(rows), "error": str(e)}

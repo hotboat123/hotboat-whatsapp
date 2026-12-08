@@ -16386,7 +16386,7 @@ async function openEditGasto(id){
     if(g.categoria2_id) document.getElementById('gastos-cat2').value = g.categoria2_id;
   }
   _gastosItems = (g.items || []).map(it => ({
-    id: it.id, descripcion: it.descripcion || '', monto: it.monto || 0,
+    id: it.id, descripcion: it.descripcion || '', monto: it.monto || 0, cantidad: it.cantidad || 1,
     categoria_1_id: it.categoria1_id || null, categoria_2_id: it.categoria2_id || null,
     incluir_en_remuneraciones: it.incluir_en_remuneraciones !== false,
     iva_incluido: it.iva_incluido ?? null,
@@ -16488,10 +16488,18 @@ function renderGastosItems(){
         <input value="${(it.descripcion||'').replace(/"/g,'&quot;')}" oninput="_gastosItems[${idx}].descripcion=this.value"
           placeholder="Descripción del producto"
           style="flex:1;background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.3rem .5rem;font-size:.82rem;outline:none">
-        <input type="number" value="${it.monto||0}" oninput="_gastosItems[${idx}].monto=this.value;renderGastosItems()"
+        <input type="number" min="0.01" step="any" value="${it.cantidad||1}" title="Cantidad de unidades"
+          oninput="_gastosItems[${idx}].cantidad=this.value;renderGastosItems()"
+          style="width:52px;background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.3rem .4rem;font-size:.82rem;outline:none;text-align:center">
+        <span style="color:var(--muted);font-size:.78rem">×</span>
+        <input type="number" value="${it.monto||0}" title="Monto TOTAL de esta línea (cantidad × precio unitario)"
+          oninput="_gastosItems[${idx}].monto=this.value;renderGastosItems()"
           style="width:90px;background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.3rem .5rem;font-size:.82rem;outline:none">
         <button onclick="removeGastoItem(${idx})" title="Quitar ítem" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:.9rem">✕</button>
       </div>
+      ${(parseFloat(it.cantidad)||1) !== 1 ? `<div style="font-size:.72rem;color:var(--muted);margin-top:-.25rem">
+        ${fmtCLP(Math.round((parseInt(it.monto)||0)/(parseFloat(it.cantidad)||1)))} c/u × ${it.cantidad} unidades = ${fmtCLP(parseInt(it.monto)||0)} total
+      </div>` : ''}
       <div style="display:flex;gap:.4rem">
         <select onchange="setItemCat1(${idx}, this.value)" style="flex:1;background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:6px;padding:.3rem .5rem;font-size:.8rem;outline:none">
           ${gastosItemCat1Options(it.categoria_1_id)}
@@ -16546,7 +16554,7 @@ function setItemCat1(idx, val){
 
 function addGastoItem(){
   const cat1 = document.getElementById('gastos-cat1')?.value || null;
-  _gastosItems.push({ descripcion: '', monto: 0, categoria_1_id: (cat1 && cat1 !== '__new__') ? cat1 : null, categoria_2_id: null });
+  _gastosItems.push({ descripcion: '', monto: 0, cantidad: 1, categoria_1_id: (cat1 && cat1 !== '__new__') ? cat1 : null, categoria_2_id: null });
   renderGastosItems();
 }
 
@@ -16615,15 +16623,18 @@ function _insumosProductStats(){
   });
   return Object.values(groups).map(g => {
     const rows = [...g.rows].sort((a, b) => (a.fecha || '').localeCompare(b.fecha || ''));
+    // Precio UNITARIO (monto_unitario = monto/cantidad), no el total de la línea —
+    // si no, una compra de 2 unidades parece el doble de cara que una de 1.
+    const unit = r => (r.monto_unitario != null ? r.monto_unitario : (r.monto || 0));
     const last = rows[rows.length - 1];
     const prev = rows.length > 1 ? rows[rows.length - 2] : null;
-    const avg = rows.reduce((s, r) => s + (r.monto || 0), 0) / rows.length;
+    const avg = rows.reduce((s, r) => s + unit(r), 0) / rows.length;
     const proveedores = [...new Set(rows.map(r => r.proveedor || '(sin proveedor)'))];
-    const alerta = !!(prev && prev.monto > 0 && last.monto > prev.monto * 1.2);
+    const alerta = !!(prev && unit(prev) > 0 && unit(last) > unit(prev) * 1.2);
     return {
       key: _foldText(g.label).trim(), label: g.label, compras: rows.length,
-      promedio: avg, ultimo: last.monto, ultimaFecha: last.fecha,
-      proveedores, alerta, prevMonto: prev ? prev.monto : null,
+      promedio: avg, ultimo: unit(last), ultimaFecha: last.fecha,
+      proveedores, alerta, prevMonto: prev ? unit(prev) : null,
     };
   }).sort((a, b) => (b.alerta - a.alerta) || (b.compras - a.compras));
 }
@@ -16676,8 +16687,8 @@ function renderGastosInsumos(){
         <thead><tr style="text-align:left;color:var(--muted);border-bottom:1px solid var(--border)">
           <th style="padding:.5rem .8rem">Producto</th>
           <th style="padding:.5rem .8rem">Compras</th>
-          <th style="padding:.5rem .8rem">Costo promedio</th>
-          <th style="padding:.5rem .8rem">Último costo</th>
+          <th style="padding:.5rem .8rem">Costo promedio (c/u)</th>
+          <th style="padding:.5rem .8rem">Último costo (c/u)</th>
           <th style="padding:.5rem .8rem">Proveedores</th>
         </tr></thead>
         <tbody>${filtered.map(s => `
@@ -16710,11 +16721,12 @@ function renderInsumoDetalle(key, resultEl){
   const colorOf = {};
   proveedores.forEach((p, i) => { colorOf[p] = _INSUMOS_COLORS[i % _INSUMOS_COLORS.length]; });
 
+  const unit = r => (r.monto_unitario != null ? r.monto_unitario : (r.monto || 0));
   const summary = proveedores.map(p => {
     const rows = sorted.filter(it => (it.proveedor || '(sin proveedor)') === p);
     const last = rows[rows.length - 1];
-    const avg  = rows.reduce((s, r) => s + (r.monto || 0), 0) / rows.length;
-    return { proveedor: p, color: colorOf[p], compras: rows.length, promedio: avg, ultimo: last.monto, ultimaFecha: last.fecha };
+    const avg  = rows.reduce((s, r) => s + unit(r), 0) / rows.length;
+    return { proveedor: p, color: colorOf[p], compras: rows.length, promedio: avg, ultimo: unit(last), ultimaFecha: last.fecha };
   }).sort((a, b) => a.ultimo - b.ultimo);
 
   resultEl.innerHTML = backBtn + `
@@ -16726,7 +16738,7 @@ function renderInsumoDetalle(key, resultEl){
       <table style="width:100%;border-collapse:collapse;font-size:.82rem">
         <thead><tr style="text-align:left;color:var(--muted);border-bottom:1px solid var(--border)">
           <th style="padding:.5rem .8rem">Proveedor</th><th style="padding:.5rem .8rem">Compras</th>
-          <th style="padding:.5rem .8rem">Precio promedio</th><th style="padding:.5rem .8rem">Último precio</th><th style="padding:.5rem .8rem">Última fecha</th>
+          <th style="padding:.5rem .8rem">Precio promedio (c/u)</th><th style="padding:.5rem .8rem">Último precio (c/u)</th><th style="padding:.5rem .8rem">Última fecha</th>
         </tr></thead>
         <tbody>${summary.map(s => `
           <tr style="border-bottom:1px solid var(--border)">
@@ -16759,7 +16771,7 @@ function _insumosDrawChart(points, colorOf){
   const cH = H - pad.top  - pad.bottom;
 
   const dates = points.map(p => new Date(p.fecha).getTime()).filter(t => !isNaN(t));
-  const montos = points.map(p => p.monto || 0);
+  const montos = points.map(p => (p.monto_unitario != null ? p.monto_unitario : (p.monto || 0)));
   const minT = Math.min(...dates), maxT = Math.max(...dates);
   const maxV = Math.max(...montos) * 1.15 || 1;
   const tRange = (maxT - minT) || 1;
@@ -16794,14 +16806,14 @@ function _insumosDrawChart(points, colorOf){
     rows.forEach((r, i) => {
       const t = new Date(r.fecha).getTime();
       if(isNaN(t)) return;
-      const x = xPx(t), y = yPx(r.monto || 0);
+      const x = xPx(t), y = yPx(r.monto_unitario != null ? r.monto_unitario : (r.monto || 0));
       i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
     });
     ctx.stroke();
     rows.forEach(r => {
       const t = new Date(r.fecha).getTime();
       if(isNaN(t)) return;
-      const x = xPx(t), y = yPx(r.monto || 0);
+      const x = xPx(t), y = yPx(r.monto_unitario != null ? r.monto_unitario : (r.monto || 0));
       ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
     });
   });
@@ -16887,11 +16899,12 @@ async function scanGastosReceipt(){
       _gastosItems = res.items.map(it => ({
         descripcion: it.descripcion || '',
         monto: it.monto || 0,
+        cantidad: it.cantidad || 1,
         categoria_1_id: it.categoria1_id || mainCat1,
         categoria_2_id: it.categoria2_id || mainCat2,
       }));
       renderGastosItems();
-      showToast(`✅ Escaneado con IA — ${res.items.length} ítems detectados, revisá categorías`);
+      showToast(`✅ Escaneado con IA — ${res.items.length} ítems detectados, revisá cantidades/categorías`);
     } else {
       _gastosItems = [];
       renderGastosItems();
@@ -16933,6 +16946,7 @@ async function saveGasto(){
       return {
         descripcion: (it.descripcion || comercio).trim(),
         monto: parseInt(it.monto) || 0,
+        cantidad: parseFloat(it.cantidad) || 1,
         categoria_1: c1 ? c1.nombre : '',
         categoria_2: c2 ? c2.nombre : '',
         incluir_en_remuneraciones: it.incluir_en_remuneraciones !== false,

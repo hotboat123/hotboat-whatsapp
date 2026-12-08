@@ -72,6 +72,12 @@ def _ensure_tables():
     ALTER TABLE gastos_items ADD COLUMN IF NOT EXISTS categoria2_id INTEGER REFERENCES gastos_categorias(id) ON DELETE SET NULL;
     ALTER TABLE gastos_items ADD COLUMN IF NOT EXISTS incluir_en_remuneraciones BOOLEAN NOT NULL DEFAULT TRUE;
     ALTER TABLE gastos_items ADD COLUMN IF NOT EXISTS iva_incluido BOOLEAN;
+    -- "monto" sigue siendo el TOTAL de la línea (cantidad × precio unitario) —
+    -- no cambia de significado en ningún lado que ya lo usa (Flujo de Caja,
+    -- exclusión de ítems, etc.). "cantidad" es nueva: permite mostrar/derivar
+    -- el precio UNITARIO (monto/cantidad) para no confundir una compra de
+    -- varias unidades con el precio de una sola (ver Costos de Insumos).
+    ALTER TABLE gastos_items ADD COLUMN IF NOT EXISTS cantidad NUMERIC NOT NULL DEFAULT 1;
     ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS boletado BOOLEAN DEFAULT FALSE;
     ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS incluir_en_utilidad BOOLEAN DEFAULT TRUE;
     CREATE TABLE IF NOT EXISTS gastos_origenes (
@@ -360,6 +366,7 @@ def _build_items_for_gasto(body: "GastoCreate") -> list:
     if body.items:
         return [
             {"descripcion": it.descripcion or body.comercio, "monto": it.monto,
+             "cantidad": it.cantidad or 1,
              "categoria_1": it.categoria_1, "categoria_2": it.categoria_2,
              "incluir_en_remuneraciones": it.incluir_en_remuneraciones,
              "iva_incluido": it.iva_incluido}
@@ -390,6 +397,7 @@ def _save_gastos_items(gasto_id: int, items: list) -> None:
             for item in items:
                 descripcion = (item.get("descripcion") or "").strip()
                 monto = item.get("monto") or 0
+                cantidad = item.get("cantidad") or 1
                 cat1_name = (item.get("categoria_1") or "").strip()
                 cat2_name = (item.get("categoria_2") or "").strip()
                 cat1_id = None
@@ -405,10 +413,10 @@ def _save_gastos_items(gasto_id: int, items: list) -> None:
                     incluir = True
                 iva_incluido = item.get("iva_incluido")
                 cur.execute(
-                    "INSERT INTO gastos_items (gasto_id, descripcion, monto, categoria1_id, categoria2_id, "
+                    "INSERT INTO gastos_items (gasto_id, descripcion, monto, cantidad, categoria1_id, categoria2_id, "
                     "incluir_en_remuneraciones, iva_incluido) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s)",
-                    (gasto_id, descripcion, monto, cat1_id, cat2_id, incluir, iva_incluido),
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                    (gasto_id, descripcion, monto, cantidad, cat1_id, cat2_id, incluir, iva_incluido),
                 )
         conn.commit()
 
@@ -452,7 +460,8 @@ def monto_neto(monto: int, tipo_documento: str) -> int:
 
 class GastoItemIn(BaseModel):
     descripcion: str = ""
-    monto: int = 0
+    monto: int = 0  # total de la línea (cantidad × precio unitario)
+    cantidad: float = 1
     categoria_1: str = ""
     categoria_2: str = ""
     incluir_en_remuneraciones: bool = True
@@ -610,12 +619,16 @@ async def scan_receipt(body: ScanRequest, x_admin_key: str = Header("")):
         "2) nombre del comercio o negocio, "
         "3) fecha de la boleta en formato YYYY-MM-DD (null si no es visible), "
         "4) si la boleta detalla varios productos/artículos distintos (como una factura de ferretería "
-        "con una línea por producto), una lista 'items' con un objeto por producto: su descripción "
-        "(nombre del artículo tal como aparece) y su monto total en CLP (entero). Si la boleta es de "
-        "un solo producto o no se distinguen líneas, deja 'items' como lista vacía []. "
+        "o un supermercado con una línea por producto), una lista 'items' con un objeto por producto: "
+        "su descripción (nombre del artículo tal como aparece), la cantidad de unidades compradas de "
+        "ese producto ('cantidad', normalmente 1 — fíjate si la línea muestra algo como '2x', '2 UN' "
+        "o dos veces el mismo producto) y 'monto', que es SIEMPRE el total de esa línea (cantidad × "
+        "precio unitario), nunca el precio de una sola unidad si se compró más de una. Si la boleta es "
+        "de un solo producto o no se distinguen líneas, deja 'items' como lista vacía []. "
         "Responde SOLO con JSON válido sin texto ni comillas adicionales: "
         '{"monto": 12500, "comercio": "Copec Av. Principal", "fecha": "2024-01-15", '
-        '"items": [{"descripcion": "Bencina 95", "monto": 12500}]}'
+        '"items": [{"descripcion": "Bencina 95", "cantidad": 1, "monto": 12500}, '
+        '{"descripcion": "Mermelada Cuca", "cantidad": 2, "monto": 7546}]}'
     )
 
     # Re-compress image to ≤800px JPEG before sending — keeps token count low
@@ -730,6 +743,12 @@ async def scan_receipt(body: ScanRequest, x_admin_key: str = Header("")):
                 continue
             desc = (item.get("descripcion") or "").strip()
             monto_item = item.get("monto")
+            try:
+                cantidad_item = float(item.get("cantidad") or 1)
+            except (TypeError, ValueError):
+                cantidad_item = 1
+            if cantidad_item <= 0:
+                cantidad_item = 1
             cat1_item_id, cat2_item_id = None, None
             if _lookup and desc:
                 try:
@@ -743,7 +762,7 @@ async def scan_receipt(body: ScanRequest, x_admin_key: str = Header("")):
             if not cat1_item_id and desc:
                 cat1_item_id, cat2_item_id = _match_category_with_sub([desc], cats)
             items_out.append({
-                "descripcion": desc, "monto": monto_item,
+                "descripcion": desc, "monto": monto_item, "cantidad": cantidad_item,
                 "categoria1_id": cat1_item_id, "categoria2_id": cat2_item_id,
             })
 
@@ -798,7 +817,8 @@ async def list_gastos(year: int = 0, month: int = 0, x_admin_key: str = Header("
                 cur.execute(
                     "SELECT gi.gasto_id, gi.id, gi.descripcion, gi.monto, gi.categoria1_id, "
                     "c1.nombre, c1.color, c1.icono, gi.categoria2_id, c2.nombre, "
-                    "COALESCE(gi.incluir_en_remuneraciones, TRUE), gi.iva_incluido "
+                    "COALESCE(gi.incluir_en_remuneraciones, TRUE), gi.iva_incluido, "
+                    "COALESCE(gi.cantidad, 1) "
                     "FROM gastos_items gi "
                     "LEFT JOIN gastos_categorias c1 ON gi.categoria1_id = c1.id "
                     "LEFT JOIN gastos_categorias c2 ON gi.categoria2_id = c2.id "
@@ -806,8 +826,11 @@ async def list_gastos(year: int = 0, month: int = 0, x_admin_key: str = Header("
                     (gasto_ids,),
                 )
                 for r in cur.fetchall():
+                    cantidad = float(r[12] or 1)
+                    monto = r[3] or 0
                     items_by_gasto.setdefault(r[0], []).append({
-                        "id": r[1], "descripcion": r[2] or "", "monto": r[3] or 0,
+                        "id": r[1], "descripcion": r[2] or "", "monto": monto,
+                        "cantidad": cantidad, "monto_unitario": round(monto / cantidad) if cantidad else monto,
                         "categoria1_id": r[4], "categoria1_nombre": r[5] or "",
                         "categoria1_color": r[6] or "#6b7280", "categoria1_icono": r[7] or "📌",
                         "categoria2_id": r[8], "categoria2_nombre": r[9] or "",
@@ -1064,7 +1087,8 @@ async def list_gastos_insumos(q: str = "", year: int = 0, month: int = 0, x_admi
     where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
     sql = f"""
         SELECT gi.id, gi.gasto_id, gi.descripcion, gi.monto, g.comercio, g.fecha,
-               gi.categoria1_id, c1.nombre, c1.color, c1.icono, gi.categoria2_id, c2.nombre
+               gi.categoria1_id, c1.nombre, c1.color, c1.icono, gi.categoria2_id, c2.nombre,
+               COALESCE(gi.cantidad, 1)
         FROM gastos_items gi
         JOIN gastos g ON gi.gasto_id = g.id
         LEFT JOIN gastos_categorias c1 ON gi.categoria1_id = c1.id
@@ -1083,8 +1107,11 @@ async def list_gastos_insumos(q: str = "", year: int = 0, month: int = 0, x_admi
         descripcion = r[2] or ""
         if q_folded and q_folded not in _fold(descripcion):
             continue
+        monto = r[3] or 0
+        cantidad = float(r[12] or 1)
         out.append({
-            "id": r[0], "gasto_id": r[1], "descripcion": descripcion, "monto": r[3] or 0,
+            "id": r[0], "gasto_id": r[1], "descripcion": descripcion, "monto": monto,
+            "cantidad": cantidad, "monto_unitario": round(monto / cantidad) if cantidad else monto,
             "proveedor": r[4] or "", "fecha": str(r[5]) if r[5] else None,
             "categoria1_id": r[6], "categoria1_nombre": r[7] or "",
             "categoria1_color": r[8] or "#6b7280", "categoria1_icono": r[9] or "📌",
