@@ -5707,50 +5707,58 @@ function renderRemCostosDesglose(data, totales){
             <td style="padding:.3rem .5rem">▶ ${escHtml(c.categoria_1 || '—')}</td>
             <td style="padding:.3rem .5rem">${escHtml(c.categoria_2 || '—')}</td>
             <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(c.monto)}</td>
+            <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(c.monto_facturado)}</td>
           </tr>
           <tr class="rem-mov-detail" id="rem-mov-detail-${idx}" style="display:none">
-            <td colspan="3" style="padding:0"></td>
+            <td colspan="4" style="padding:0"></td>
           </tr>`).join('');
   const totalExcluido = data.total_excluido||0;
   const costosTotales = (data.total||0) + (totales.marketing||0) + (totales.costos_manuales||0);
-  const costosNeto = costosTotales - totalExcluido;
+  const costosTotalesFacturado = (data.total_facturado||0) + (totales.marketing||0) + (totales.costos_manuales||0);
+  const costosNeto = costosTotalesFacturado - totalExcluido;
   el.innerHTML = `
     <table style="width:100%;border-collapse:collapse;font-size:.85rem">
       <thead><tr style="text-align:left;color:var(--muted);font-size:.72rem">
         <th style="padding:.3rem .5rem">Categoría 1</th><th style="padding:.3rem .5rem">Categoría 2</th>
-        <th style="padding:.3rem .5rem;text-align:right">Monto</th>
+        <th style="padding:.3rem .5rem;text-align:right">Monto total</th>
+        <th style="padding:.3rem .5rem;text-align:right" title="Monto con el IVA recuperable ya restado en los movimientos marcados 'factura' (columna Facturado o IVA)">Monto facturado</th>
       </tr></thead>
       <tbody>
-        ${catRows || '<tr><td colspan="3" style="padding:.4rem .5rem;color:var(--muted)">Sin costos marcados este mes.</td></tr>'}
+        ${catRows || '<tr><td colspan="4" style="padding:.4rem .5rem;color:var(--muted)">Sin costos marcados este mes.</td></tr>'}
         <tr style="border-top:1px solid var(--border)">
           <td style="padding:.3rem .5rem;font-weight:700" colspan="2">Subtotal costos marcados</td>
           <td style="padding:.3rem .5rem;text-align:right;font-weight:700">${fmtMoney(data.total||0)}</td>
+          <td style="padding:.3rem .5rem;text-align:right;font-weight:700">${fmtMoney(data.total_facturado||0)}</td>
         </tr>
         <tr style="border-top:1px solid var(--border)">
           <td style="padding:.3rem .5rem" colspan="2">📣 Marketing — Meta Ads</td>
+          <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(totales.marketing_meta||0)}</td>
           <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(totales.marketing_meta||0)}</td>
         </tr>
         <tr>
           <td style="padding:.3rem .5rem" colspan="2">📣 Marketing — Google Ads</td>
           <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(totales.marketing_google||0)}</td>
+          <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(totales.marketing_google||0)}</td>
         </tr>
         <tr style="border-top:1px solid var(--border)">
           <td style="padding:.3rem .5rem" colspan="2">🔥 Costos manuales (agua, leña, etc.)</td>
+          <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(totales.costos_manuales||0)}</td>
           <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(totales.costos_manuales||0)}</td>
         </tr>
         <tr style="border-top:2px solid var(--border)">
           <td style="padding:.3rem .5rem;font-weight:700" colspan="2">Total costos</td>
           <td style="padding:.3rem .5rem;text-align:right;font-weight:700">${fmtMoney(costosTotales)}</td>
+          <td style="padding:.3rem .5rem;text-align:right;font-weight:700">${fmtMoney(costosTotalesFacturado)}</td>
         </tr>
         <tr style="cursor:pointer" onclick="toggleRemDescontados(this)" title="Ver detalle de lo excluido">
-          <td style="padding:.3rem .5rem;color:#ef4444" colspan="2">▶ 🚫 (−) Costos descontados (ítems excluidos de boletas)</td>
+          <td style="padding:.3rem .5rem;color:#ef4444" colspan="3">▶ 🚫 (−) Costos descontados (ítems excluidos de boletas)</td>
           <td style="padding:.3rem .5rem;text-align:right;color:#ef4444">${fmtMoney(totalExcluido)}</td>
         </tr>
         <tr id="rem-descontados-detail" style="display:none">
-          <td colspan="3" style="padding:0"></td>
+          <td colspan="4" style="padding:0"></td>
         </tr>
         <tr style="border-top:2px solid var(--border)">
-          <td style="padding:.3rem .5rem;font-weight:700;color:var(--gold)" colspan="2">Total costos neto (= Total costos − Costos descontados)</td>
+          <td style="padding:.3rem .5rem;font-weight:700;color:var(--gold)" colspan="3">Total costos neto (= Total costos facturado − Costos descontados)</td>
           <td style="padding:.3rem .5rem;text-align:right;font-weight:700;color:var(--gold)">${fmtMoney(costosNeto)}</td>
         </tr>
       </tbody>

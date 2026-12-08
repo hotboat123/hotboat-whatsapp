@@ -37,6 +37,25 @@ remuneraciones_router = APIRouter()
 # ítems excluidos en "costos marcados".
 COSTOS_BOLETA_TOLERANCIA_MONTO = 100
 
+# IVA Chile (19%) — un movimiento marcado "factura" en la columna "Facturado o
+# IVA" (texto libre sincronizado desde el Sheet, ver finanzas_movimientos_sync.py)
+# lleva IVA recuperable: Tomás lo recupera después vía crédito fiscal, así que el
+# costo real para la cascada de remuneraciones es el monto sin ese 19%. Un
+# movimiento "boleta" (o la columna vacía, para no alterar datos históricos sin
+# marcar) es consumo final sin crédito fiscal — se deja el monto completo.
+IVA_RATE = 0.19
+
+
+def _iva_strip_sql(expr: str) -> str:
+    """Envuelve una expresión SQL de monto (en pesos) para una fila de
+    finanzas_movimientos (alias fm): si fm.facturado_o_iva empieza con
+    "factura" (sin distinguir mayúsculas), le resta el IVA recuperable;
+    si no, la deja igual."""
+    return (
+        f"(CASE WHEN starts_with(LOWER(COALESCE(fm.facturado_o_iva,'')), 'factura') "
+        f"THEN ROUND(({expr}) / {1 + IVA_RATE}) ELSE ({expr}) END)"
+    )
+
 
 def _check_auth(key: str):
     pass  # Auth disabled (same as gastos_router/admin_router)
@@ -451,10 +470,17 @@ def _costos_marcados_por_dia(d_from: date, d_to: date) -> Dict[str, int]:
     monto con tolerancia ±$100 (COSTOS_BOLETA_TOLERANCIA_MONTO, mismo
     criterio que /api/admin/remuneraciones/boleta-por-movimiento). Nunca
     se escribe nada de vuelta en finanzas_movimientos: el ajuste se
-    recalcula al vuelo en cada consulta."""
+    recalcula al vuelo en cada consulta.
+
+    Además, si el movimiento viene marcado "factura" en la columna
+    "Facturado o IVA" se le resta el IVA recuperable (ver _iva_strip_sql) —
+    el mismo ajuste, en el mismo orden (primero se descuenta lo excluido,
+    después el IVA), que usan _costos_marcados_categorias_por_mes y
+    _costos_marcados_excluido_total para que el desglose del panel admin
+    cuadre exactamente con este total real."""
     sql = f"""
         SELECT to_char(fm.fecha, 'YYYY-MM-DD') AS dia,
-               COALESCE(SUM(GREATEST(fm.cargos - COALESCE(excl.excluido, 0), 0)), 0)
+               COALESCE(SUM({_iva_strip_sql('GREATEST(fm.cargos - COALESCE(excl.excluido, 0), 0)')}), 0)
         FROM finanzas_movimientos fm
         JOIN finanzas_categoria_flags f
           ON fm.categoria_1 = f.categoria_1 AND fm.categoria_2 = f.categoria_2
@@ -495,12 +521,18 @@ def _costos_marcados_categorias_por_mes(d_from: date, d_to: date) -> Dict[str, L
     el panel admin resta el total de _costos_marcados_excluido_total aparte
     como una fila explícita ("Total costos" − "Costos descontados" = el
     neto que sí usa la cascada de remuneraciones, vía
-    _costos_marcados_por_dia, que sí descuenta)."""
-    sql = """
+    _costos_marcados_por_dia, que sí descuenta).
+
+    También devuelve "monto_facturado": el mismo bruto pero con el IVA
+    recuperable ya restado en los movimientos marcados "factura" (ver
+    _iva_strip_sql) — la columna "Monto facturado" del panel admin, al
+    lado de "Monto total"."""
+    sql = f"""
         SELECT to_char(fm.fecha, 'YYYY-MM') AS mes,
                fm.categoria_1 AS categoria_1,
                fm.categoria_2 AS categoria_2,
-               COALESCE(SUM(fm.cargos), 0) AS monto
+               COALESCE(SUM(fm.cargos), 0) AS monto,
+               COALESCE(SUM({_iva_strip_sql('fm.cargos')}), 0) AS monto_facturado
         FROM finanzas_movimientos fm
         JOIN finanzas_categoria_flags f
           ON fm.categoria_1 = f.categoria_1 AND fm.categoria_2 = f.categoria_2
@@ -515,8 +547,11 @@ def _costos_marcados_categorias_por_mes(d_from: date, d_to: date) -> Dict[str, L
             cur.execute(sql, (d_from, d_to))
             rows = cur.fetchall()
     out: Dict[str, List[dict]] = defaultdict(list)
-    for mes, categoria_1, categoria_2, monto in rows:
-        out[mes].append({"categoria_1": categoria_1, "categoria_2": categoria_2, "monto": int(monto or 0)})
+    for mes, categoria_1, categoria_2, monto, monto_facturado in rows:
+        out[mes].append({
+            "categoria_1": categoria_1, "categoria_2": categoria_2,
+            "monto": int(monto or 0), "monto_facturado": int(monto_facturado or 0),
+        })
     return out
 
 
@@ -526,9 +561,17 @@ def _costos_marcados_excluido_total(d_from: date, d_to: date) -> int:
     categoría), cuánto se restó por ítems de boleta marcados como
     no-considerados — el monto efectivamente descontado, acotado a nunca
     exceder el cargo del movimiento (mismo LEAST/GREATEST que el cálculo
-    real, para que esta cifra más el total ya neto sumen el bruto)."""
+    real, para que esta cifra más el total ya neto sumen el bruto).
+
+    Al igual que el resto de "costos marcados", a los movimientos "factura"
+    se les resta el IVA recuperable (_iva_strip_sql) sobre lo excluido —
+    necesario para que "Monto facturado" − "Costos descontados" dé
+    exactamente el mismo "Total costos neto" que calcula de verdad
+    _costos_marcados_por_dia (dividir y restar son operaciones lineales
+    para un mismo movimiento con un mismo factor, así que el orden no
+    cambia el resultado)."""
     sql = f"""
-        SELECT COALESCE(SUM(LEAST(fm.cargos, COALESCE(excl.excluido, 0))), 0)
+        SELECT COALESCE(SUM({_iva_strip_sql('LEAST(fm.cargos, COALESCE(excl.excluido, 0))')}), 0)
         FROM finanzas_movimientos fm
         JOIN finanzas_categoria_flags f
           ON fm.categoria_1 = f.categoria_1 AND fm.categoria_2 = f.categoria_2
@@ -764,18 +807,20 @@ async def get_costos_marcados_desglose(
     except ValueError:
         raise HTTPException(400, "Invalid date format, use YYYY-MM-DD")
     por_mes = _costos_marcados_categorias_por_mes(d_from, d_to)
-    totales_cat: Dict[tuple, int] = defaultdict(int)
+    totales_cat: Dict[tuple, dict] = defaultdict(lambda: {"monto": 0, "monto_facturado": 0})
     for filas in por_mes.values():
         for r in filas:
-            totales_cat[(r["categoria_1"], r["categoria_2"])] += r["monto"]
+            totales_cat[(r["categoria_1"], r["categoria_2"])]["monto"] += r["monto"]
+            totales_cat[(r["categoria_1"], r["categoria_2"])]["monto_facturado"] += r["monto_facturado"]
     categorias = sorted(
-        ({"categoria_1": k[0], "categoria_2": k[1], "monto": v} for k, v in totales_cat.items()),
+        ({"categoria_1": k[0], "categoria_2": k[1], **v} for k, v in totales_cat.items()),
         key=lambda r: -r["monto"],
     )
     total_excluido = _costos_marcados_excluido_total(d_from, d_to)
     return {
         "ok": True, "categorias": categorias,
         "total": sum(c["monto"] for c in categorias),
+        "total_facturado": sum(c["monto_facturado"] for c in categorias),
         "total_excluido": total_excluido,
     }
 

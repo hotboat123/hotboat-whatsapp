@@ -49,6 +49,10 @@ def _ensure_tables():
     );
     CREATE INDEX IF NOT EXISTS idx_finanzas_mov_fecha ON finanzas_movimientos(fecha);
     ALTER TABLE finanzas_movimientos ADD COLUMN IF NOT EXISTS observaciones TEXT DEFAULT '';
+    -- "Facturado o IVA" (texto libre: "factura"/"boleta") agregada por Tomás en
+    -- la pestaña Movimientos — usada por remuneraciones_router.py para saber
+    -- qué costos llevan IVA recuperable al calcular "costos marcados".
+    ALTER TABLE finanzas_movimientos ADD COLUMN IF NOT EXISTS facturado_o_iva TEXT DEFAULT '';
     """
     try:
         with get_connection() as conn:
@@ -130,6 +134,8 @@ def sync_once() -> dict:
     if missing:
         logger.error(f"Finanzas sync: faltan columnas esperadas en {TAB_MOVIMIENTOS}: {missing}")
         return {"error": f"missing columns: {missing}"}
+    # Opcional: no todas las hojas la tienen todavía, así que no bloquea el sync si falta.
+    has_facturado_col = "Facturado o IVA" in idx
 
     def _cell(row, name):
         i = idx[name]
@@ -151,6 +157,7 @@ def sync_once() -> dict:
             _cell(row, "Categoría 1").strip(),
             _cell(row, "Categoría_2").strip(),
             _cell(row, "Tipo de flujo").strip(),
+            _cell(row, "Facturado o IVA").strip() if has_facturado_col else "",
         ))
 
     try:
@@ -159,8 +166,8 @@ def sync_once() -> dict:
                 cur.execute("TRUNCATE finanzas_movimientos RESTART IDENTITY")
                 cur.executemany(
                     "INSERT INTO finanzas_movimientos "
-                    "(fecha, descripcion, observaciones, cargos, abonos, categoria_1, categoria_2, tipo_de_flujo) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s)",
+                    "(fecha, descripcion, observaciones, cargos, abonos, categoria_1, categoria_2, tipo_de_flujo, facturado_o_iva) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                     rows_to_insert,
                 )
             conn.commit()
