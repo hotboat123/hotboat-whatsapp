@@ -31,6 +31,17 @@ LAST_COL = "J"
 MONTO_BOLETA_COL = "K"
 MONTO_BOLETA_HEADER = "Monto boleta"
 
+# Columnas L/M: cantidad de unidades de ESTA línea (flujo_caja_movimientos.
+# cantidad, copiada del ítem al crearse — ver create_movimientos_from_gasto)
+# y el precio unitario resultante (cargos/cantidad) — para no confundir el
+# total de la línea con el precio de una sola unidad cuando se compró más de
+# una (ver gastos_items.cantidad). Igual que K: solo lectura, nunca se
+# parsean de vuelta.
+CANTIDAD_COL = "L"
+CANTIDAD_HEADER = "Cantidad"
+MONTO_UNITARIO_COL = "M"
+MONTO_UNITARIO_HEADER = "Monto unitario"
+
 _client = None
 _client_checked = False
 
@@ -79,7 +90,7 @@ def push_row(mov_id: int) -> None:
                 cur.execute(
                     "SELECT fm.id, fm.fecha, fm.abonos, fm.cargos, fm.origen, fm.categoria_1, "
                     "fm.categoria_2, fm.descripcion, fm.observaciones, fm.facturado_o_iva, "
-                    "fm.sheet_row, g.monto "
+                    "fm.sheet_row, g.monto, COALESCE(fm.cantidad, 1) "
                     "FROM flujo_caja_movimientos fm LEFT JOIN gastos g ON g.id = fm.gasto_id "
                     "WHERE fm.id=%s", (mov_id,)
                 )
@@ -93,23 +104,32 @@ def push_row(mov_id: int) -> None:
                 }
                 sheet_row = r[10]
                 monto_boleta = r[11]
+                cantidad = float(r[12] or 1)
+                cargos = r[3] or 0
                 values = _row_values(mov)
                 monto_boleta_str = str(monto_boleta) if monto_boleta is not None else ""
+                cantidad_str = str(cantidad)
+                monto_unitario_str = str(round(cargos / cantidad)) if cantidad else ""
 
+                extra_cols = [
+                    {"range": f"{MONTO_BOLETA_COL}{{row}}", "values": [[monto_boleta_str]]},
+                    {"range": f"{CANTIDAD_COL}{{row}}", "values": [[cantidad_str]]},
+                    {"range": f"{MONTO_UNITARIO_COL}{{row}}", "values": [[monto_unitario_str]]},
+                ]
                 if sheet_row:
-                    # Una sola llamada a la API para A:J + K — el cupo de escrituras
-                    # por minuto de Sheets se agota rápido si cada fila hace 2 llamadas
+                    # Una sola llamada a la API para A:J + K/L/M — el cupo de escrituras
+                    # por minuto de Sheets se agota rápido si cada fila hace varias llamadas
                     # (ver backfill_monto_boleta, que pegó justo en ese límite).
-                    ws.batch_update([
-                        {"range": f"A{sheet_row}:{LAST_COL}{sheet_row}", "values": [values]},
-                        {"range": f"{MONTO_BOLETA_COL}{sheet_row}", "values": [[monto_boleta_str]]},
-                    ])
+                    data = [{"range": f"A{sheet_row}:{LAST_COL}{sheet_row}", "values": [values]}]
+                    data += [{**c, "range": c["range"].format(row=sheet_row)} for c in extra_cols]
+                    ws.batch_update(data)
                 else:
                     ws.append_row(values, value_input_option="USER_ENTERED")
                     # Row count right after append — safe because this whole
                     # function only runs on the single scheduler-lock winner.
                     sheet_row = len(ws.get_all_values())
-                    ws.update(f"{MONTO_BOLETA_COL}{sheet_row}", [[monto_boleta_str]])
+                    data = [{**c, "range": c["range"].format(row=sheet_row)} for c in extra_cols]
+                    ws.batch_update(data)
 
                 cur.execute(
                     "UPDATE flujo_caja_movimientos SET sheet_row=%s, "
@@ -133,8 +153,12 @@ def clear_row(mov_id: int) -> None:
                 cur.execute("SELECT sheet_row FROM flujo_caja_movimientos WHERE id=%s", (mov_id,))
                 r = cur.fetchone()
         if r and r[0]:
-            ws.update(f"A{r[0]}:{LAST_COL}{r[0]}", [[""] * len(SHEET_COLUMNS)])
-            ws.update(f"{MONTO_BOLETA_COL}{r[0]}", [[""]])
+            ws.batch_update([
+                {"range": f"A{r[0]}:{LAST_COL}{r[0]}", "values": [[""] * len(SHEET_COLUMNS)]},
+                {"range": f"{MONTO_BOLETA_COL}{r[0]}", "values": [[""]]},
+                {"range": f"{CANTIDAD_COL}{r[0]}", "values": [[""]]},
+                {"range": f"{MONTO_UNITARIO_COL}{r[0]}", "values": [[""]]},
+            ])
     except Exception as e:
         logger.error(f"Sheets clear_row({mov_id}) failed: {e}")
 
@@ -255,27 +279,48 @@ def sync_once() -> dict:
 
 
 def backfill_monto_boleta() -> dict:
-    """One-off: escribe la columna K (monto total de la boleta) en todas las
-    filas YA sincronizadas (tienen sheet_row) que vienen de una boleta
-    escaneada (gasto_id no nulo) — necesario porque push_row() solo la agrega
-    desde ahora en adelante; las filas de antes de este cambio nunca la
-    recibieron. También pone el encabezado de la columna si viene vacío.
-    Idempotente: se puede volver a llamar sin problema (sobreescribe con el
-    mismo valor)."""
+    """One-off: escribe las columnas K/L/M (monto total de la boleta, cantidad
+    y monto unitario) en todas las filas YA sincronizadas (tienen sheet_row)
+    que vienen de una boleta escaneada (gasto_id no nulo) — necesario porque
+    push_row() solo las agrega desde ahora en adelante; las filas de antes de
+    este cambio nunca las recibieron. También pone los encabezados si vienen
+    vacíos. Idempotente: se puede volver a llamar sin problema (sobreescribe
+    con el mismo valor).
+
+    "cantidad" no vive en flujo_caja_movimientos para filas viejas (el default
+    de la columna es 1) — se recupera cruzando por (gasto_id, descripcion,
+    monto=cargos) contra gastos_items, el mismo criterio con el que
+    create_movimientos_from_gasto generó esa fila originalmente uno-a-uno por
+    ítem. Sin match, se deja cantidad=1 (asume una sola unidad, igual que el
+    default) en vez de adivinar."""
     ws = _get_sheet()
     if ws is None:
         return {"skipped": True}
     try:
         header = ws.row_values(1)
+        headers_to_set = []
         if len(header) < 11 or not (header[10] or "").strip():
-            ws.update(f"{MONTO_BOLETA_COL}1", [[MONTO_BOLETA_HEADER]])
+            headers_to_set.append({"range": f"{MONTO_BOLETA_COL}1", "values": [[MONTO_BOLETA_HEADER]]})
+        if len(header) < 12 or not (header[11] or "").strip():
+            headers_to_set.append({"range": f"{CANTIDAD_COL}1", "values": [[CANTIDAD_HEADER]]})
+        if len(header) < 13 or not (header[12] or "").strip():
+            headers_to_set.append({"range": f"{MONTO_UNITARIO_COL}1", "values": [[MONTO_UNITARIO_HEADER]]})
+        if headers_to_set:
+            ws.batch_update(headers_to_set)
     except Exception as e:
-        logger.warning(f"backfill_monto_boleta: no se pudo revisar/poner el encabezado: {e}")
+        logger.warning(f"backfill_monto_boleta: no se pudo revisar/poner encabezados: {e}")
 
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT fm.sheet_row, g.monto "
+                "UPDATE flujo_caja_movimientos fm SET cantidad = gi.cantidad "
+                "FROM gastos_items gi "
+                "WHERE fm.gasto_id = gi.gasto_id AND fm.descripcion = gi.descripcion "
+                "AND fm.cargos = gi.monto AND COALESCE(fm.cantidad, 1) = 1"
+            )
+            conn.commit()
+            cur.execute(
+                "SELECT fm.sheet_row, g.monto, fm.cargos, COALESCE(fm.cantidad, 1) "
                 "FROM flujo_caja_movimientos fm JOIN gastos g ON g.id = fm.gasto_id "
                 "WHERE fm.sheet_row IS NOT NULL ORDER BY fm.sheet_row"
             )
@@ -286,10 +331,12 @@ def backfill_monto_boleta() -> dict:
     # Una sola llamada a la API para todas las filas — individual (como antes)
     # pega directo en el cupo de escrituras por minuto de Sheets apenas hay
     # más de un puñado de filas (confirmado: 429 "Write requests per minute").
-    data = [
-        {"range": f"{MONTO_BOLETA_COL}{sheet_row}", "values": [[str(monto)]]}
-        for sheet_row, monto in rows
-    ]
+    data = []
+    for sheet_row, monto_boleta, cargos, cantidad in rows:
+        cantidad = float(cantidad or 1)
+        data.append({"range": f"{MONTO_BOLETA_COL}{sheet_row}", "values": [[str(monto_boleta)]]})
+        data.append({"range": f"{CANTIDAD_COL}{sheet_row}", "values": [[str(cantidad)]]})
+        data.append({"range": f"{MONTO_UNITARIO_COL}{sheet_row}", "values": [[str(round((cargos or 0) / cantidad))]]})
     try:
         ws.batch_update(data)
         return {"rows_written": len(rows), "rows_total": len(rows)}

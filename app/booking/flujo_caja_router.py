@@ -41,6 +41,10 @@ def _ensure_tables():
     );
     CREATE INDEX IF NOT EXISTS idx_flujo_caja_fecha ON flujo_caja_movimientos(fecha);
     CREATE INDEX IF NOT EXISTS idx_flujo_caja_sheet_row ON flujo_caja_movimientos(sheet_row);
+    -- Cantidad de unidades de esta línea (viene del ítem escaneado en Gastos,
+    -- ver gastos_items.cantidad) — permite mostrar precio unitario = cargos/
+    -- cantidad en el Sheet sin confundirlo con el total de la línea.
+    ALTER TABLE flujo_caja_movimientos ADD COLUMN IF NOT EXISTS cantidad NUMERIC DEFAULT 1;
 
     CREATE TABLE IF NOT EXISTS flujo_caja_producto_defaults (
         id SERIAL PRIMARY KEY,
@@ -129,6 +133,7 @@ def create_movimientos_from_gasto(gasto_id: int, fecha: str, notas: str,
     for item in items:
         descripcion = (item.get("descripcion") or "").strip()
         monto = item.get("monto")
+        cantidad = item.get("cantidad") or 1
         cat1 = (item.get("categoria_1") or "").strip()
         cat2 = (item.get("categoria_2") or "").strip()
 
@@ -143,10 +148,10 @@ def create_movimientos_from_gasto(gasto_id: int, fecha: str, notas: str,
                     cur.execute(
                         "INSERT INTO flujo_caja_movimientos "
                         "(fecha, cargos, origen, descripcion, observaciones, facturado_o_iva, "
-                        "categoria_1, categoria_2, gasto_id) "
-                        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
+                        "categoria_1, categoria_2, gasto_id, cantidad) "
+                        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id",
                         (fecha, monto, origen, descripcion, notas, tipo_documento,
-                         cat1, cat2, gasto_id),
+                         cat1, cat2, gasto_id, cantidad),
                     )
                     (new_id,) = cur.fetchone()
                 conn.commit()
