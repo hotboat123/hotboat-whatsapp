@@ -276,6 +276,16 @@ async def delete_movimiento(mov_id: int, x_admin_key: str = Header("")):
     return {"ok": True}
 
 
+@flujo_caja_router.post("/api/admin/flujo-caja/backfill-monto-boleta")
+async def backfill_monto_boleta(x_admin_key: str = Header("")):
+    """Dispara una sola vez (o cuando haga falta) la escritura de la columna
+    'Monto boleta' en el Sheet para filas ya sincronizadas antes de que esta
+    columna existiera — ver sheets_sync.backfill_monto_boleta()."""
+    _check_auth(x_admin_key)
+    from app.booking.sheets_sync import backfill_monto_boleta as _backfill
+    return _backfill()
+
+
 @flujo_caja_router.get("/api/admin/flujo-caja/producto-defaults")
 async def list_producto_defaults(x_admin_key: str = Header("")):
     _check_auth(x_admin_key)

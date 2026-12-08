@@ -23,6 +23,14 @@ SHEET_COLUMNS = [
 ]
 LAST_COL = "J"
 
+# Columna K: el monto total de la boleta completa (gastos.monto), no de esta
+# sola fila/ítem — solo lectura, nunca se parsea de vuelta (no está en
+# SHEET_COLUMNS/LAST_COL): se recalcula cada push desde gasto_id, así que un
+# gasto editado después siempre muestra su total vigente. Vacío cuando la fila
+# no viene de una boleta escaneada (gasto_id NULL, p. ej. filas tipeadas a mano).
+MONTO_BOLETA_COL = "K"
+MONTO_BOLETA_HEADER = "Monto boleta"
+
 _client = None
 _client_checked = False
 
@@ -69,9 +77,11 @@ def push_row(mov_id: int) -> None:
         with get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT id, fecha, abonos, cargos, origen, categoria_1, categoria_2, "
-                    "descripcion, observaciones, facturado_o_iva, sheet_row "
-                    "FROM flujo_caja_movimientos WHERE id=%s", (mov_id,)
+                    "SELECT fm.id, fm.fecha, fm.abonos, fm.cargos, fm.origen, fm.categoria_1, "
+                    "fm.categoria_2, fm.descripcion, fm.observaciones, fm.facturado_o_iva, "
+                    "fm.sheet_row, g.monto "
+                    "FROM flujo_caja_movimientos fm LEFT JOIN gastos g ON g.id = fm.gasto_id "
+                    "WHERE fm.id=%s", (mov_id,)
                 )
                 r = cur.fetchone()
                 if not r:
@@ -82,6 +92,7 @@ def push_row(mov_id: int) -> None:
                     "observaciones": r[8], "facturado_o_iva": r[9],
                 }
                 sheet_row = r[10]
+                monto_boleta = r[11]
                 values = _row_values(mov)
 
                 if sheet_row:
@@ -91,6 +102,7 @@ def push_row(mov_id: int) -> None:
                     # Row count right after append — safe because this whole
                     # function only runs on the single scheduler-lock winner.
                     sheet_row = len(ws.get_all_values())
+                ws.update(f"{MONTO_BOLETA_COL}{sheet_row}", [[str(monto_boleta) if monto_boleta is not None else ""]])
 
                 cur.execute(
                     "UPDATE flujo_caja_movimientos SET sheet_row=%s, "
@@ -115,6 +127,7 @@ def clear_row(mov_id: int) -> None:
                 r = cur.fetchone()
         if r and r[0]:
             ws.update(f"A{r[0]}:{LAST_COL}{r[0]}", [[""] * len(SHEET_COLUMNS)])
+            ws.update(f"{MONTO_BOLETA_COL}{r[0]}", [[""]])
     except Exception as e:
         logger.error(f"Sheets clear_row({mov_id}) failed: {e}")
 
@@ -232,3 +245,39 @@ def sync_once() -> dict:
         pushed += 1
 
     return {"pulled": pulled, "pushed": pushed}
+
+
+def backfill_monto_boleta() -> dict:
+    """One-off: escribe la columna K (monto total de la boleta) en todas las
+    filas YA sincronizadas (tienen sheet_row) que vienen de una boleta
+    escaneada (gasto_id no nulo) — necesario porque push_row() solo la agrega
+    desde ahora en adelante; las filas de antes de este cambio nunca la
+    recibieron. También pone el encabezado de la columna si viene vacío.
+    Idempotente: se puede volver a llamar sin problema (sobreescribe con el
+    mismo valor)."""
+    ws = _get_sheet()
+    if ws is None:
+        return {"skipped": True}
+    try:
+        header = ws.row_values(1)
+        if len(header) < 11 or not (header[10] or "").strip():
+            ws.update(f"{MONTO_BOLETA_COL}1", [[MONTO_BOLETA_HEADER]])
+    except Exception as e:
+        logger.warning(f"backfill_monto_boleta: no se pudo revisar/poner el encabezado: {e}")
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT fm.sheet_row, g.monto "
+                "FROM flujo_caja_movimientos fm JOIN gastos g ON g.id = fm.gasto_id "
+                "WHERE fm.sheet_row IS NOT NULL ORDER BY fm.sheet_row"
+            )
+            rows = cur.fetchall()
+    written = 0
+    for sheet_row, monto in rows:
+        try:
+            ws.update(f"{MONTO_BOLETA_COL}{sheet_row}", [[str(monto)]])
+            written += 1
+        except Exception as e:
+            logger.error(f"backfill_monto_boleta: fila {sheet_row} falló: {e}")
+    return {"rows_written": written}
