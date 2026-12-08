@@ -274,10 +274,13 @@ def backfill_monto_boleta() -> dict:
             )
             rows = cur.fetchall()
     written = 0
+    first_error = None
     for sheet_row, monto in rows:
         try:
             ws.update(f"{MONTO_BOLETA_COL}{sheet_row}", [[str(monto)]])
             written += 1
         except Exception as e:
             logger.error(f"backfill_monto_boleta: fila {sheet_row} falló: {e}")
-    return {"rows_written": written}
+            if first_error is None:
+                first_error = f"fila {sheet_row}: {e}"
+    return {"rows_written": written, "rows_total": len(rows), "first_error": first_error}
