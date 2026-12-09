@@ -248,7 +248,14 @@ def _pending_gasto_summary_text(payload: dict) -> str:
     if creado_por and creado_por != "Admin":
         lines.append(f"👤 Subido por: {creado_por}")
     if len(items) > 1:
-        lines.append(f"🧾 {len(items)} ítems detectados (misma categoría para todos)")
+        lines.append(f"🧾 {len(items)} ítems detectados (misma categoría para todos) — esto se agrega a Flujo de Caja, una fila por ítem:")
+        for it in items:
+            desc = it.get("descripcion") or "(sin descripción)"
+            monto_it = it.get("monto") or 0
+            cantidad_it = it.get("cantidad") or 1
+            monto_it_fmt = f"${monto_it:,.0f}".replace(",", ".")
+            qty_suffix = f" ({cantidad_it:g} un.)" if cantidad_it and cantidad_it != 1 else ""
+            lines.append(f"  • {desc}{qty_suffix} — {monto_it_fmt}")
     lines += [
         "",
         "Responde:",
