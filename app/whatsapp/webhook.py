@@ -386,6 +386,7 @@ async def _finalize_pending_gasto(from_number: str, payload: dict) -> None:
         GastoItemIn(
             descripcion=it.get("descripcion") or comercio,
             monto=it.get("monto") or 0,
+            cantidad=it.get("cantidad") or 1,
             categoria_1=cat1_nombre,
             categoria_2=cat2_nombre,
         )
