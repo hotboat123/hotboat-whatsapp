@@ -299,6 +299,15 @@ def resync_all_rows() -> dict:
     if ws is None:
         return {"skipped": True}
 
+    # Limpia encabezados sueltos en J1:M1 que quedaron del layout A-J/K-M
+    # anterior — ahora son columnas sin uso, ya no forman parte de A:I.
+    try:
+        stray = ws.get("J1:M1")
+        if stray and any((c or "").strip() for c in stray[0]):
+            ws.update("J1:M1", [[""] * 4])
+    except Exception as e:
+        logger.warning(f"resync_all_rows: no se pudo limpiar J1:M1: {e}")
+
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
