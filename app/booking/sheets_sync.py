@@ -124,7 +124,12 @@ def push_row(mov_id: int) -> None:
                     data += [{**c, "range": c["range"].format(row=sheet_row)} for c in extra_cols]
                     ws.batch_update(data)
                 else:
-                    ws.append_row(values, value_input_option="USER_ENTERED")
+                    # table_range acota la "tabla" a A:J — sin esto, append_row
+                    # la auto-detecta, y con datos ya escritos en K/L/M en otras
+                    # filas confunde el ancho real y pega la fila 5 columnas
+                    # más a la derecha de lo que corresponde.
+                    ws.append_row(values, value_input_option="USER_ENTERED",
+                                  table_range=f"A1:{LAST_COL}1")
                     # Row count right after append — safe because this whole
                     # function only runs on the single scheduler-lock winner.
                     sheet_row = len(ws.get_all_values())
@@ -342,4 +347,59 @@ def backfill_monto_boleta() -> dict:
         return {"rows_written": len(rows), "rows_total": len(rows)}
     except Exception as e:
         logger.error(f"backfill_monto_boleta: batch_update falló: {e}")
+        return {"rows_written": 0, "rows_total": len(rows), "error": str(e)}
+
+
+def resync_all_rows() -> dict:
+    """One-off: re-escribe A:J completo (no solo K/L/M) para TODAS las filas
+    ya sincronizadas, directo desde la BD. Corrige el daño de un bug real de
+    append_row(): sin `table_range` acotado a A:J, Sheets autodetectaba el
+    ancho de "la tabla" incluyendo las columnas K/L/M ya escritas en otras
+    filas y pegaba las filas nuevas 5 columnas más a la derecha de lo que
+    correspondía (fecha/descripcion/cargos cayendo en F/G/H en vez de A/B/C).
+    push_row() ya no tiene ese bug (ver su `table_range`); esto es solo para
+    reparar lo que quedó mal escrito mientras tanto. También limpia "origen"
+    para filas con gasto_id (no viene impreso en la boleta).
+    Una sola llamada batched — idéntico motivo que backfill_monto_boleta."""
+    ws = _get_sheet()
+    if ws is None:
+        return {"skipped": True}
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE flujo_caja_movimientos SET origen='' "
+                "WHERE gasto_id IS NOT NULL AND COALESCE(origen,'') <> ''"
+            )
+            conn.commit()
+            cur.execute(
+                "SELECT fm.sheet_row, fm.fecha, fm.abonos, fm.cargos, fm.origen, fm.categoria_1, "
+                "fm.categoria_2, fm.descripcion, fm.observaciones, fm.facturado_o_iva, "
+                "g.monto, COALESCE(fm.cantidad, 1) "
+                "FROM flujo_caja_movimientos fm LEFT JOIN gastos g ON g.id = fm.gasto_id "
+                "WHERE fm.sheet_row IS NOT NULL ORDER BY fm.sheet_row"
+            )
+            rows = cur.fetchall()
+    if not rows:
+        return {"rows_written": 0, "rows_total": 0}
+
+    data = []
+    for sheet_row, fecha, abonos, cargos, origen, cat1, cat2, descripcion, obs, fiva, monto_boleta, cantidad in rows:
+        mov = {
+            "fecha": fecha, "abonos": abonos, "cargos": cargos, "origen": origen,
+            "categoria_1": cat1, "categoria_2": cat2, "descripcion": descripcion,
+            "observaciones": obs, "facturado_o_iva": fiva,
+        }
+        cantidad = float(cantidad or 1)
+        data.append({"range": f"A{sheet_row}:{LAST_COL}{sheet_row}", "values": [_row_values(mov)]})
+        data.append({"range": f"{MONTO_BOLETA_COL}{sheet_row}",
+                      "values": [[str(monto_boleta) if monto_boleta is not None else ""]]})
+        data.append({"range": f"{CANTIDAD_COL}{sheet_row}", "values": [[str(cantidad)]]})
+        data.append({"range": f"{MONTO_UNITARIO_COL}{sheet_row}",
+                      "values": [[str(round((cargos or 0) / cantidad))]]})
+    try:
+        ws.batch_update(data)
+        return {"rows_written": len(rows), "rows_total": len(rows)}
+    except Exception as e:
+        logger.error(f"resync_all_rows: batch_update falló: {e}")
         return {"rows_written": 0, "rows_total": len(rows), "error": str(e)}

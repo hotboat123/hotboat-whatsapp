@@ -129,6 +129,10 @@ def create_movimientos_from_gasto(gasto_id: int, fecha: str, notas: str,
     categoria_1/categoria_2 on an item falls back to a producto_defaults
     lookup keyed on that item's own descripcion.
     """
+    # Origen (cuenta/banco) no viene impreso en la boleta — es un dato del
+    # banco, no del comercio, y Tomás pidió que no se pegue acá por defecto
+    # (lo confunde con el origen real de otros movimientos de Flujo de Caja).
+    origen = ""
     new_ids = []
     for item in items:
         descripcion = (item.get("descripcion") or "").strip()
@@ -289,6 +293,16 @@ async def backfill_monto_boleta(x_admin_key: str = Header("")):
     _check_auth(x_admin_key)
     from app.booking.sheets_sync import backfill_monto_boleta as _backfill
     return _backfill()
+
+
+@flujo_caja_router.post("/api/admin/flujo-caja/resync-all")
+async def resync_all(x_admin_key: str = Header("")):
+    """Repara filas que quedaron corridas en el Sheet por el bug de
+    append_row (ver sheets_sync.resync_all_rows()) y limpia el campo Origen
+    para filas que vienen de una boleta escaneada."""
+    _check_auth(x_admin_key)
+    from app.booking.sheets_sync import resync_all_rows
+    return resync_all_rows()
 
 
 @flujo_caja_router.get("/api/admin/flujo-caja/debug-sheet")
