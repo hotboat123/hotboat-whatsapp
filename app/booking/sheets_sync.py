@@ -14,33 +14,25 @@ from app.db.connection import get_connection
 
 logger = logging.getLogger(__name__)
 
-# Column order in the Sheet — A through J. "Saldo" (E) is a deliberate gap:
-# it's a running balance the owner fills in himself (or via his own
-# formula), the app never reads or writes it.
+# Column layout (A-I), as Tomás restructured it on 2026-12-09 — replaces the
+# old A-J layout (which had Abonos/Saldo/Facturado o IVA/Origen; all dropped:
+# Abonos/Saldo weren't read by anything, "Facturado o IVA" here was only
+# informational for this sheet (Remuneraciones' own IVA calc reads a column
+# of the same name in finanzas_movimientos, a completely different
+# Sheet/table — unaffected by dropping it here), and Origen doesn't come
+# printed on a boleta).
+#
+# "Monto unitario" (C) and "Monto boleta" (H) are computed, push-only — never
+# parsed back from the sheet (None in SHEET_COLUMNS, same gap convention the
+# old "Saldo" column used). "Cantidad" (D) IS bidirectional now: Tomás can
+# correct a wrong AI-scanned quantity by hand in the sheet.
 SHEET_COLUMNS = [
-    "fecha", "descripcion", "cargos", "abonos", None,
-    "categoria_1", "categoria_2", "observaciones", "facturado_o_iva", "origen",
+    "fecha", "descripcion", None, "cantidad", "cargos",
+    "categoria_1", "categoria_2", None, "observaciones",
 ]
-LAST_COL = "J"
-
-# Columna K: el monto total de la boleta completa (gastos.monto), no de esta
-# sola fila/ítem — solo lectura, nunca se parsea de vuelta (no está en
-# SHEET_COLUMNS/LAST_COL): se recalcula cada push desde gasto_id, así que un
-# gasto editado después siempre muestra su total vigente. Vacío cuando la fila
-# no viene de una boleta escaneada (gasto_id NULL, p. ej. filas tipeadas a mano).
-MONTO_BOLETA_COL = "K"
-MONTO_BOLETA_HEADER = "Monto boleta"
-
-# Columnas L/M: cantidad de unidades de ESTA línea (flujo_caja_movimientos.
-# cantidad, copiada del ítem al crearse — ver create_movimientos_from_gasto)
-# y el precio unitario resultante (cargos/cantidad) — para no confundir el
-# total de la línea con el precio de una sola unidad cuando se compró más de
-# una (ver gastos_items.cantidad). Igual que K: solo lectura, nunca se
-# parsean de vuelta.
-CANTIDAD_COL = "L"
-CANTIDAD_HEADER = "Cantidad"
-MONTO_UNITARIO_COL = "M"
-MONTO_UNITARIO_HEADER = "Monto unitario"
+LAST_COL = "I"
+MONTO_UNITARIO_IDX = 2  # column C — 0-based index into the row array
+MONTO_BOLETA_IDX = 7    # column H
 
 _client = None
 _client_checked = False
@@ -71,12 +63,24 @@ def _get_sheet():
         return None
 
 
-def _row_values(mov: dict) -> list:
+def _row_values(mov: dict, monto_unitario=None, monto_boleta=None) -> list:
+    """Build the A:I row array. monto_unitario/monto_boleta are computed
+    values inserted at their fixed column slots — they're never part of
+    `mov` itself (mov only carries the bidirectional DB fields), so a plain
+    _row_values(mov) call (no computed args) always leaves those two cells
+    blank, which is exactly what the pull-side identity check
+    (_cells_equal) wants: it must never fire just because a computed cell
+    changed."""
     def fmt(v):
         if v is None:
             return ""
         return str(v)
-    return [fmt(mov.get(col, "")) if col else "" for col in SHEET_COLUMNS]
+    out = [fmt(mov.get(col, "")) if col else "" for col in SHEET_COLUMNS]
+    if monto_unitario is not None:
+        out[MONTO_UNITARIO_IDX] = fmt(monto_unitario)
+    if monto_boleta is not None:
+        out[MONTO_BOLETA_IDX] = fmt(monto_boleta)
+    return out
 
 
 def push_row(mov_id: int) -> None:
@@ -88,54 +92,44 @@ def push_row(mov_id: int) -> None:
         with get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT fm.id, fm.fecha, fm.abonos, fm.cargos, fm.origen, fm.categoria_1, "
-                    "fm.categoria_2, fm.descripcion, fm.observaciones, fm.facturado_o_iva, "
-                    "fm.sheet_row, g.monto, COALESCE(fm.cantidad, 1) "
+                    "SELECT fm.id, fm.fecha, fm.cargos, fm.categoria_1, fm.categoria_2, "
+                    "fm.descripcion, fm.observaciones, fm.sheet_row, g.monto, "
+                    "COALESCE(fm.cantidad, 1) "
                     "FROM flujo_caja_movimientos fm LEFT JOIN gastos g ON g.id = fm.gasto_id "
                     "WHERE fm.id=%s", (mov_id,)
                 )
                 r = cur.fetchone()
                 if not r:
                     return
+                cargos = r[2] or 0
+                cantidad = float(r[9] or 1)
                 mov = {
-                    "fecha": r[1], "abonos": r[2], "cargos": r[3], "origen": r[4],
-                    "categoria_1": r[5], "categoria_2": r[6], "descripcion": r[7],
-                    "observaciones": r[8], "facturado_o_iva": r[9],
+                    "fecha": r[1], "cargos": cargos, "cantidad": cantidad,
+                    "categoria_1": r[3], "categoria_2": r[4],
+                    "descripcion": r[5], "observaciones": r[6],
                 }
-                sheet_row = r[10]
-                monto_boleta = r[11]
-                cantidad = float(r[12] or 1)
-                cargos = r[3] or 0
-                values = _row_values(mov)
-                monto_boleta_str = str(monto_boleta) if monto_boleta is not None else ""
-                cantidad_str = str(cantidad)
-                monto_unitario_str = str(round(cargos / cantidad)) if cantidad else ""
+                sheet_row = r[7]
+                monto_boleta = r[8]
+                monto_unitario = round(cargos / cantidad) if cantidad else cargos
+                values = _row_values(mov, monto_unitario=monto_unitario, monto_boleta=monto_boleta)
 
-                extra_cols = [
-                    {"range": f"{MONTO_BOLETA_COL}{{row}}", "values": [[monto_boleta_str]]},
-                    {"range": f"{CANTIDAD_COL}{{row}}", "values": [[cantidad_str]]},
-                    {"range": f"{MONTO_UNITARIO_COL}{{row}}", "values": [[monto_unitario_str]]},
-                ]
                 if sheet_row:
-                    # Una sola llamada a la API para A:J + K/L/M — el cupo de escrituras
-                    # por minuto de Sheets se agota rápido si cada fila hace varias llamadas
-                    # (ver backfill_monto_boleta, que pegó justo en ese límite).
-                    data = [{"range": f"A{sheet_row}:{LAST_COL}{sheet_row}", "values": [values]}]
-                    data += [{**c, "range": c["range"].format(row=sheet_row)} for c in extra_cols]
-                    ws.batch_update(data)
+                    ws.update(f"A{sheet_row}:{LAST_COL}{sheet_row}", [values])
                 else:
-                    # table_range acota la "tabla" a A:J — sin esto, append_row
-                    # la auto-detecta, y con datos ya escritos en K/L/M en otras
-                    # filas confunde el ancho real y pega la fila 5 columnas
-                    # más a la derecha de lo que corresponde.
+                    # table_range acota la "tabla" a A:I — sin esto, append_row
+                    # la autodetecta, y con las columnas computadas ya escritas
+                    # en otras filas puede confundir el ancho real y pegar la
+                    # fila nueva corrida (pasó antes con un layout distinto).
                     ws.append_row(values, value_input_option="USER_ENTERED",
                                   table_range=f"A1:{LAST_COL}1")
                     # Row count right after append — safe because this whole
                     # function only runs on the single scheduler-lock winner.
                     sheet_row = len(ws.get_all_values())
-                    data = [{**c, "range": c["range"].format(row=sheet_row)} for c in extra_cols]
-                    ws.batch_update(data)
 
+                # sheet_snapshot solo guarda los campos bidireccionales (los
+                # que de verdad puede editar un humano) — _row_values(mov) sin
+                # los computed args, para que _cells_equal() nunca confunda un
+                # cambio real con uno que solo movió monto_unitario/boleta.
                 cur.execute(
                     "UPDATE flujo_caja_movimientos SET sheet_row=%s, "
                     "sheet_snapshot=%s, pushed_at=NOW() WHERE id=%s",
@@ -158,12 +152,7 @@ def clear_row(mov_id: int) -> None:
                 cur.execute("SELECT sheet_row FROM flujo_caja_movimientos WHERE id=%s", (mov_id,))
                 r = cur.fetchone()
         if r and r[0]:
-            ws.batch_update([
-                {"range": f"A{r[0]}:{LAST_COL}{r[0]}", "values": [[""] * len(SHEET_COLUMNS)]},
-                {"range": f"{MONTO_BOLETA_COL}{r[0]}", "values": [[""]]},
-                {"range": f"{CANTIDAD_COL}{r[0]}", "values": [[""]]},
-                {"range": f"{MONTO_UNITARIO_COL}{r[0]}", "values": [[""]]},
-            ])
+            ws.update(f"A{r[0]}:{LAST_COL}{r[0]}", [[""] * len(SHEET_COLUMNS)])
     except Exception as e:
         logger.error(f"Sheets clear_row({mov_id}) failed: {e}")
 
@@ -181,6 +170,18 @@ def _parse_amount(raw: str) -> Optional[int]:
         return None
     digits = "".join(c for c in raw if c.isdigit())
     return int(digits) if digits else None
+
+
+def _parse_qty(raw: str) -> Optional[float]:
+    """Cantidad admite decimales (ej. 1.5 kg) — coma o punto, lo que Tomás
+    haya tipeado a mano."""
+    raw = (raw or "").strip().replace(",", ".")
+    if not raw:
+        return None
+    try:
+        return float(raw)
+    except ValueError:
+        return None
 
 
 def _parse_sheet_date(raw: str) -> Optional[str]:
@@ -218,14 +219,18 @@ def sync_once() -> dict:
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT id, sheet_row, sheet_snapshot, fecha, abonos, cargos, origen, "
-                "categoria_1, categoria_2, descripcion, observaciones, facturado_o_iva, updated_at "
+                "SELECT id, sheet_row, sheet_snapshot, fecha, cargos, cantidad, "
+                "categoria_1, categoria_2, descripcion, observaciones, updated_at "
                 "FROM flujo_caja_movimientos"
             )
             rows = cur.fetchall()
             by_sheet_row = {r[1]: r for r in rows if r[1]}
 
-            # 1) Sheet → DB: any data row (2+) that differs from its last-known snapshot.
+            # 1) Sheet → DB: any data row (2+) that differs from its last-known
+            # snapshot. Deliberately does NOT set pushed_at here (only
+            # updated_at) — so step 2 below picks the row back up and calls
+            # push_row(), which recomputes monto_unitario from the (possibly
+            # just-edited) cantidad/cargos and writes the canonical row back.
             for idx, row_vals in enumerate(all_values[1:], start=2):
                 if not any(c.strip() for c in row_vals[:2]):
                     continue  # blank Fecha AND Descripción (columns A, B) — not a real row yet
@@ -238,38 +243,37 @@ def sync_once() -> dict:
                         continue  # unchanged since last sync
 
                 parsed_fecha = _parse_sheet_date(sheet_mov["fecha"])
-                parsed_abonos = _parse_amount(sheet_mov["abonos"])
                 parsed_cargos = _parse_amount(sheet_mov["cargos"])
+                parsed_cantidad = _parse_qty(sheet_mov["cantidad"]) or 1
 
                 if existing:
                     cur.execute(
-                        "UPDATE flujo_caja_movimientos SET fecha=%s, "
-                        "abonos=%s, cargos=%s, origen=%s, "
+                        "UPDATE flujo_caja_movimientos SET fecha=%s, cargos=%s, cantidad=%s, "
                         "categoria_1=%s, categoria_2=%s, descripcion=%s, observaciones=%s, "
-                        "facturado_o_iva=%s, sheet_snapshot=%s, updated_at=NOW(), pushed_at=NOW() "
+                        "sheet_snapshot=%s, updated_at=NOW() "
                         "WHERE id=%s",
-                        (parsed_fecha, parsed_abonos, parsed_cargos, sheet_mov["origen"],
+                        (parsed_fecha, parsed_cargos, parsed_cantidad,
                          sheet_mov["categoria_1"], sheet_mov["categoria_2"], sheet_mov["descripcion"],
-                         sheet_mov["observaciones"], sheet_mov["facturado_o_iva"],
+                         sheet_mov["observaciones"],
                          json.dumps(sheet_mov), existing[0]),
                     )
                 else:
                     cur.execute(
                         "INSERT INTO flujo_caja_movimientos "
-                        "(fecha, abonos, cargos, origen, categoria_1, categoria_2, descripcion, "
-                        "observaciones, facturado_o_iva, sheet_row, sheet_snapshot, pushed_at) "
-                        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW())",
-                        (parsed_fecha, parsed_abonos, parsed_cargos, sheet_mov["origen"],
+                        "(fecha, cargos, cantidad, categoria_1, categoria_2, descripcion, "
+                        "observaciones, sheet_row, sheet_snapshot) "
+                        "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                        (parsed_fecha, parsed_cargos, parsed_cantidad,
                          sheet_mov["categoria_1"], sheet_mov["categoria_2"], sheet_mov["descripcion"],
-                         sheet_mov["observaciones"], sheet_mov["facturado_o_iva"],
+                         sheet_mov["observaciones"],
                          idx, json.dumps(sheet_mov)),
                     )
                 pulled += 1
             conn.commit()
 
             # 2) DB → Sheet: rows changed since their last push (no sheet_row,
-            # or updated_at moved past pushed_at — e.g. edited via the app's
-            # own PUT endpoint after the last sync).
+            # or updated_at moved past pushed_at — includes rows step 1 just
+            # pulled, since those never got pushed_at bumped).
             cur.execute(
                 "SELECT id FROM flujo_caja_movimientos WHERE sheet_row IS NULL "
                 "OR updated_at > COALESCE(pushed_at, 'epoch')"
@@ -283,84 +287,14 @@ def sync_once() -> dict:
     return {"pulled": pulled, "pushed": pushed}
 
 
-def backfill_monto_boleta() -> dict:
-    """One-off: escribe las columnas K/L/M (monto total de la boleta, cantidad
-    y monto unitario) en todas las filas YA sincronizadas (tienen sheet_row)
-    que vienen de una boleta escaneada (gasto_id no nulo) — necesario porque
-    push_row() solo las agrega desde ahora en adelante; las filas de antes de
-    este cambio nunca las recibieron. También pone los encabezados si vienen
-    vacíos. Idempotente: se puede volver a llamar sin problema (sobreescribe
-    con el mismo valor).
-
-    "cantidad" no vive en flujo_caja_movimientos para filas viejas (el default
-    de la columna es 1) — se recupera cruzando por (gasto_id, descripcion,
-    monto=cargos) contra gastos_items, el mismo criterio con el que
-    create_movimientos_from_gasto generó esa fila originalmente uno-a-uno por
-    ítem. Sin match, se deja cantidad=1 (asume una sola unidad, igual que el
-    default) en vez de adivinar."""
-    ws = _get_sheet()
-    if ws is None:
-        return {"skipped": True}
-    try:
-        header = ws.row_values(1)
-        headers_to_set = []
-        if len(header) < 11 or not (header[10] or "").strip():
-            headers_to_set.append({"range": f"{MONTO_BOLETA_COL}1", "values": [[MONTO_BOLETA_HEADER]]})
-        if len(header) < 12 or not (header[11] or "").strip():
-            headers_to_set.append({"range": f"{CANTIDAD_COL}1", "values": [[CANTIDAD_HEADER]]})
-        if len(header) < 13 or not (header[12] or "").strip():
-            headers_to_set.append({"range": f"{MONTO_UNITARIO_COL}1", "values": [[MONTO_UNITARIO_HEADER]]})
-        if headers_to_set:
-            ws.batch_update(headers_to_set)
-    except Exception as e:
-        logger.warning(f"backfill_monto_boleta: no se pudo revisar/poner encabezados: {e}")
-
-    with get_connection() as conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                "UPDATE flujo_caja_movimientos fm SET cantidad = gi.cantidad "
-                "FROM gastos_items gi "
-                "WHERE fm.gasto_id = gi.gasto_id AND fm.descripcion = gi.descripcion "
-                "AND fm.cargos = gi.monto AND COALESCE(fm.cantidad, 1) = 1"
-            )
-            conn.commit()
-            cur.execute(
-                "SELECT fm.sheet_row, g.monto, fm.cargos, COALESCE(fm.cantidad, 1) "
-                "FROM flujo_caja_movimientos fm JOIN gastos g ON g.id = fm.gasto_id "
-                "WHERE fm.sheet_row IS NOT NULL ORDER BY fm.sheet_row"
-            )
-            rows = cur.fetchall()
-    if not rows:
-        return {"rows_written": 0, "rows_total": 0}
-
-    # Una sola llamada a la API para todas las filas — individual (como antes)
-    # pega directo en el cupo de escrituras por minuto de Sheets apenas hay
-    # más de un puñado de filas (confirmado: 429 "Write requests per minute").
-    data = []
-    for sheet_row, monto_boleta, cargos, cantidad in rows:
-        cantidad = float(cantidad or 1)
-        data.append({"range": f"{MONTO_BOLETA_COL}{sheet_row}", "values": [[str(monto_boleta)]]})
-        data.append({"range": f"{CANTIDAD_COL}{sheet_row}", "values": [[str(cantidad)]]})
-        data.append({"range": f"{MONTO_UNITARIO_COL}{sheet_row}", "values": [[str(round((cargos or 0) / cantidad))]]})
-    try:
-        ws.batch_update(data)
-        return {"rows_written": len(rows), "rows_total": len(rows)}
-    except Exception as e:
-        logger.error(f"backfill_monto_boleta: batch_update falló: {e}")
-        return {"rows_written": 0, "rows_total": len(rows), "error": str(e)}
-
-
 def resync_all_rows() -> dict:
-    """One-off: re-escribe A:J completo (no solo K/L/M) para TODAS las filas
-    ya sincronizadas, directo desde la BD. Corrige el daño de un bug real de
-    append_row(): sin `table_range` acotado a A:J, Sheets autodetectaba el
-    ancho de "la tabla" incluyendo las columnas K/L/M ya escritas en otras
-    filas y pegaba las filas nuevas 5 columnas más a la derecha de lo que
-    correspondía (fecha/descripcion/cargos cayendo en F/G/H en vez de A/B/C).
-    push_row() ya no tiene ese bug (ver su `table_range`); esto es solo para
-    reparar lo que quedó mal escrito mientras tanto. También limpia "origen"
-    para filas con gasto_id (no viene impreso en la boleta).
-    Una sola llamada batched — idéntico motivo que backfill_monto_boleta."""
+    """One-off: re-escribe A:I completo para TODAS las filas ya sincronizadas,
+    directo desde la BD — para cuando el layout del Sheet cambió (columnas
+    reordenadas/eliminadas a mano) o quedó corrido por algún bug de escritura.
+    Idempotente. Una sola llamada batched (ver backfill_monto_boleta en
+    versiones anteriores de este archivo: escrituras individuales pegan en el
+    cupo de "Write requests per minute" de Sheets apenas hay más de un puñado
+    de filas)."""
     ws = _get_sheet()
     if ws is None:
         return {"skipped": True}
@@ -368,14 +302,8 @@ def resync_all_rows() -> dict:
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "UPDATE flujo_caja_movimientos SET origen='' "
-                "WHERE gasto_id IS NOT NULL AND COALESCE(origen,'') <> ''"
-            )
-            conn.commit()
-            cur.execute(
-                "SELECT fm.sheet_row, fm.fecha, fm.abonos, fm.cargos, fm.origen, fm.categoria_1, "
-                "fm.categoria_2, fm.descripcion, fm.observaciones, fm.facturado_o_iva, "
-                "g.monto, COALESCE(fm.cantidad, 1) "
+                "SELECT fm.sheet_row, fm.fecha, fm.cargos, fm.categoria_1, fm.categoria_2, "
+                "fm.descripcion, fm.observaciones, g.monto, COALESCE(fm.cantidad, 1) "
                 "FROM flujo_caja_movimientos fm LEFT JOIN gastos g ON g.id = fm.gasto_id "
                 "WHERE fm.sheet_row IS NOT NULL ORDER BY fm.sheet_row"
             )
@@ -384,19 +312,17 @@ def resync_all_rows() -> dict:
         return {"rows_written": 0, "rows_total": 0}
 
     data = []
-    for sheet_row, fecha, abonos, cargos, origen, cat1, cat2, descripcion, obs, fiva, monto_boleta, cantidad in rows:
-        mov = {
-            "fecha": fecha, "abonos": abonos, "cargos": cargos, "origen": origen,
-            "categoria_1": cat1, "categoria_2": cat2, "descripcion": descripcion,
-            "observaciones": obs, "facturado_o_iva": fiva,
-        }
+    for sheet_row, fecha, cargos, cat1, cat2, descripcion, obs, monto_boleta, cantidad in rows:
+        cargos = cargos or 0
         cantidad = float(cantidad or 1)
-        data.append({"range": f"A{sheet_row}:{LAST_COL}{sheet_row}", "values": [_row_values(mov)]})
-        data.append({"range": f"{MONTO_BOLETA_COL}{sheet_row}",
-                      "values": [[str(monto_boleta) if monto_boleta is not None else ""]]})
-        data.append({"range": f"{CANTIDAD_COL}{sheet_row}", "values": [[str(cantidad)]]})
-        data.append({"range": f"{MONTO_UNITARIO_COL}{sheet_row}",
-                      "values": [[str(round((cargos or 0) / cantidad))]]})
+        mov = {
+            "fecha": fecha, "cargos": cargos, "cantidad": cantidad,
+            "categoria_1": cat1, "categoria_2": cat2,
+            "descripcion": descripcion, "observaciones": obs,
+        }
+        monto_unitario = round(cargos / cantidad) if cantidad else cargos
+        values = _row_values(mov, monto_unitario=monto_unitario, monto_boleta=monto_boleta)
+        data.append({"range": f"A{sheet_row}:{LAST_COL}{sheet_row}", "values": [values]})
     try:
         ws.batch_update(data)
         return {"rows_written": len(rows), "rows_total": len(rows)}
