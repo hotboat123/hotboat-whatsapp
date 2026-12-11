@@ -1869,6 +1869,7 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
                 <th style="padding:.55rem .7rem;text-align:left">Fecha</th>
                 <th style="padding:.55rem .45rem;text-align:left">Reserva</th>
                 <th style="padding:.55rem .45rem;text-align:left">Método</th>
+                <th style="padding:.55rem .45rem;text-align:left">Trabajador(es)</th>
                 <th style="padding:.55rem .45rem;text-align:right">Propina</th>
                 <th style="padding:.55rem .45rem;text-align:right;color:#e74c3c">Comisión</th>
                 <th style="padding:.55rem .45rem;text-align:right;color:#e74c3c">IVA</th>
@@ -7692,6 +7693,28 @@ async function openModal(id){
             ${METODOS.map(m=>`<option value="${m}"${r.propina_metodo_pago===m?' selected':''}>${m}</option>`).join('')}
           </select>
         </div>
+        <div style="margin-top:.6rem">
+          <label style="font-size:.75rem;color:var(--muted);display:block;margin-bottom:.3rem">¿Para quién es? <span style="opacity:.7;font-weight:400">(selecciona varios)</span></label>
+          ${(()=>{
+            const saved = (r.propina_trabajadores||'').split(',').map(s=>s.trim()).filter(Boolean);
+            const hasOtroVal = saved.find(s=>!ATEND.slice(0,-1).includes(s));
+            const otroTxt = hasOtroVal || '';
+            const normalSaved = saved.filter(s=>ATEND.includes(s));
+            if(hasOtroVal && !normalSaved.includes('Otro')) normalSaved.push('Otro');
+            return `<div id="e-propina-trabajadores-checkboxes" style="display:flex;flex-wrap:wrap;gap:.4rem .8rem;margin-bottom:.4rem">
+              ${ATEND.map(t=>`<label style="display:flex;align-items:center;gap:.3rem;font-size:.82rem;cursor:pointer;font-weight:400">
+                <input type="checkbox" value="${t}" ${normalSaved.includes(t)?'checked':''}
+                  onchange="syncPropinaTrabajadoresHidden()" style="accent-color:var(--gold)">
+                ${t}
+              </label>`).join('')}
+            </div>
+            <input id="e-propina_trabajadores_otro_txt" placeholder="Especificar otro..."
+              value="${otroTxt}"
+              oninput="syncPropinaTrabajadoresHidden()"
+              style="display:${normalSaved.includes('Otro')?'block':'none'};margin-top:.3rem">
+            <input type="hidden" id="e-propina_trabajadores" value="${r.propina_trabajadores||''}">`;
+          })()}
+        </div>
       </div>
       <div style="margin-top:1rem">
         <label style="font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.5rem">
@@ -8411,6 +8434,7 @@ async function saveModal(id){
     tabla_snapshot_at_load: _tablaSnapshotAtLoad,
     propina_monto: +g('e-propina_monto')||0,
     propina_metodo_pago: g('e-propina_metodo_pago')||null,
+    propina_trabajadores: g('e-propina_trabajadores')||'',
   };
   // Pagos y descuentos
   syncPagosDatesFromPickers();
@@ -8420,7 +8444,7 @@ async function saveModal(id){
   body.coupon_code = _appliedCoupon ? _appliedCoupon.code : null;
   body.coupon_discount = _appliedCoupon ? (_appliedCoupon.discount_amount || 0) : 0;
   // Remove nulls/empty strings but keep jsonb fields
-  const keepAlways = new Set(['extras_json','descuentos','pagos','quien_atendio','ciudad_origen','fecha','hora','coupon_code','coupon_discount','boletado','incluir_en_utilidad','propina_monto','propina_metodo_pago','video_estado']);
+  const keepAlways = new Set(['extras_json','descuentos','pagos','quien_atendio','ciudad_origen','fecha','hora','coupon_code','coupon_discount','boletado','incluir_en_utilidad','propina_monto','propina_metodo_pago','propina_trabajadores','video_estado']);
   Object.keys(body).forEach(k=>{ if(!keepAlways.has(k)&&(body[k]===''||body[k]===null)) delete body[k]; });
   try{
     await api(`/api/admin/reservas/${id}`,{method:'PUT',body:JSON.stringify(body)});
@@ -10880,6 +10904,27 @@ function syncQuienAtendioHidden(){
   const otroTxt = document.getElementById('e-quien_atendio_otro_txt');
   if(otroTxt) otroTxt.style.display = otroCb?.checked ? 'block':'none';
   const hidden = document.getElementById('e-quien_atendio');
+  if(hidden) hidden.value = vals.join(', ');
+}
+
+function syncPropinaTrabajadoresHidden(){
+  const boxes = document.querySelectorAll('#e-propina-trabajadores-checkboxes input[type="checkbox"]');
+  const vals = [];
+  boxes.forEach(cb=>{
+    if(!cb.checked) return;
+    if(cb.value==='Otro'){
+      const txt = document.getElementById('e-propina_trabajadores_otro_txt');
+      if(txt) txt.style.display='block';
+      const v = txt ? txt.value.trim() : '';
+      if(v) vals.push(v); else vals.push('Otro');
+    } else {
+      vals.push(cb.value);
+    }
+  });
+  const otroCb = [...boxes].find(cb=>cb.value==='Otro');
+  const otroTxt = document.getElementById('e-propina_trabajadores_otro_txt');
+  if(otroTxt) otroTxt.style.display = otroCb?.checked ? 'block':'none';
+  const hidden = document.getElementById('e-propina_trabajadores');
   if(hidden) hidden.value = vals.join(', ');
 }
 
@@ -14915,7 +14960,7 @@ function renderCfPropinas(p){
   if(!tbody) return;
   const rows = (p && Array.isArray(p.details)) ? p.details : [];
   if(!rows.length){
-    tbody.innerHTML = '<tr><td colspan="7" style="padding:1rem;text-align:center;color:var(--muted)">Sin propinas en este período</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="padding:1rem;text-align:center;color:var(--muted)">Sin propinas en este período</td></tr>';
     if(totalEl) totalEl.textContent = '';
     return;
   }
@@ -14924,6 +14969,7 @@ function renderCfPropinas(p){
       <td style="padding:.55rem .7rem">${escHtml(r.payment_date)}</td>
       <td style="padding:.55rem .45rem">${escHtml(r.nombre_cliente||'')} <span style="color:var(--muted)">#${r.booking_id}</span></td>
       <td style="padding:.55rem .45rem">${_cfMethodLabel(r.method)}</td>
+      <td style="padding:.55rem .45rem">${escHtml(r.trabajadores||'') || '<span style="color:var(--muted)">—</span>'}</td>
       <td style="padding:.55rem .45rem;text-align:right">${fmtClp(r.bruto)}</td>
       <td style="padding:.55rem .45rem;text-align:right;color:var(--red)">-${fmtClp(r.commission)}</td>
       <td style="padding:.55rem .45rem;text-align:right;color:var(--red)">${r.iva?('-'+fmtClp(r.iva)):'—'}</td>

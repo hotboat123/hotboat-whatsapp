@@ -801,6 +801,7 @@ class UpdateReservaRequest(BaseModel):
     incluir_en_utilidad: Optional[bool] = None
     propina_monto: Optional[float] = None
     propina_metodo_pago: Optional[str] = None
+    propina_trabajadores: Optional[str] = None
     video_estado: Optional[str] = None
 
 
@@ -808,12 +809,16 @@ def _ensure_propina_columns():
     """propina_monto/propina_metodo_pago: tip left for the crew, tracked
     separately from `pagos` (which feeds financial_router.py's revenue/
     commission math) — a tip is not HotBoat revenue, so it must never be
-    summed into ingreso_total or a pago's commission_deduction."""
+    summed into ingreso_total or a pago's commission_deduction.
+    propina_trabajadores: comma-separated list of who should receive this
+    tip — same free-text/checkbox pattern as quien_atendio (not a FK table,
+    just names from the same ATEND list in admin-bookings.html)."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute("""
                 ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS propina_monto NUMERIC DEFAULT 0;
                 ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS propina_metodo_pago TEXT DEFAULT NULL;
+                ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS propina_trabajadores TEXT DEFAULT '';
             """)
             conn.commit()
 
@@ -860,12 +865,15 @@ async def update_reserva(rid: int, body: UpdateReservaRequest, x_admin_key: str 
         updates['boletado'] = body.boletado
     if 'incluir_en_utilidad' in body.model_fields_set:
         updates['incluir_en_utilidad'] = body.incluir_en_utilidad
-    if 'propina_monto' in body.model_fields_set or 'propina_metodo_pago' in body.model_fields_set:
+    if ('propina_monto' in body.model_fields_set or 'propina_metodo_pago' in body.model_fields_set
+            or 'propina_trabajadores' in body.model_fields_set):
         _ensure_propina_columns()
     if 'propina_monto' in body.model_fields_set:
         updates['propina_monto'] = body.propina_monto or 0
     if 'propina_metodo_pago' in body.model_fields_set:
         updates['propina_metodo_pago'] = body.propina_metodo_pago
+    if 'propina_trabajadores' in body.model_fields_set:
+        updates['propina_trabajadores'] = body.propina_trabajadores or ''
     if 'video_estado' in body.model_fields_set:
         _ensure_video_estado_column()
         updates['video_estado'] = body.video_estado or None

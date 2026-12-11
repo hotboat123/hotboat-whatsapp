@@ -903,7 +903,8 @@ def _get_propinas_range(d_from: date, d_to: date, commissions: Dict) -> Dict[str
                 cur.execute("""
                     SELECT a.id, COALESCE(a.nombre_cliente, ''), a.propina_monto,
                            lower(COALESCE(a.propina_metodo_pago, '')), COALESCE(a.fecha::text, ''),
-                           COALESCE((SELECT max(p->>'date') FROM jsonb_array_elements(COALESCE(a.pagos, '[]'::jsonb)) p), '')
+                           COALESCE((SELECT max(p->>'date') FROM jsonb_array_elements(COALESCE(a.pagos, '[]'::jsonb)) p), ''),
+                           COALESCE(a.propina_trabajadores, '')
                     FROM all_appointments a
                     WHERE COALESCE(a.propina_monto, 0) > 0 AND a.status = ANY(%s)
                 """, (list(CONFIRMED_STATUSES),))
@@ -911,7 +912,7 @@ def _get_propinas_range(d_from: date, d_to: date, commissions: Dict) -> Dict[str
     except Exception as e:  # columnas propina_* aún no creadas
         logger.warning(f"propinas no disponibles: {e}")
         return out
-    for bid, nombre, monto, metodo, fecha, ultimo_pago in rows:
+    for bid, nombre, monto, metodo, fecha, ultimo_pago, trabajadores in rows:
         pago_dt = _parse_pago_date(ultimo_pago or None, fecha)
         if not pago_dt or not (d_from <= pago_dt <= d_to):
             continue
@@ -933,6 +934,7 @@ def _get_propinas_range(d_from: date, d_to: date, commissions: Dict) -> Dict[str
         out["details"].append({
             "booking_id": bid, "nombre_cliente": nombre, "payment_date": pago_dt.isoformat(),
             "method": metodo, "bruto": bruto, "commission": comm, "iva": iva, "neto": neto,
+            "trabajadores": trabajadores or "",
         })
     out["details"].sort(key=lambda d: d["payment_date"])
     return out
