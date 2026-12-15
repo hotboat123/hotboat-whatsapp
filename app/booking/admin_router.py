@@ -803,6 +803,7 @@ class UpdateReservaRequest(BaseModel):
     propina_metodo_pago: Optional[str] = None
     propina_trabajadores: Optional[str] = None
     video_estado: Optional[str] = None
+    transportista: Optional[str] = None
 
 
 def _ensure_propina_columns():
@@ -832,6 +833,21 @@ def _ensure_video_estado_column():
         with conn.cursor() as cur:
             cur.execute(
                 "ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS video_estado TEXT"
+            )
+            conn.commit()
+
+
+def _ensure_transportista_column():
+    """transportista: who is driving the client for a reservation that
+    includes a transport/traslado extra — surfaced on the reservation edit
+    modal only when extras_json has a transport-like item (see
+    _reservaTieneTransporte() in admin-bookings.html), and checked by
+    transporte_notifications.py's day-before reminder sweep so a booking
+    never goes unassigned silently."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS transportista TEXT DEFAULT ''"
             )
             conn.commit()
 
@@ -877,6 +893,9 @@ async def update_reserva(rid: int, body: UpdateReservaRequest, x_admin_key: str 
     if 'video_estado' in body.model_fields_set:
         _ensure_video_estado_column()
         updates['video_estado'] = body.video_estado or None
+    if 'transportista' in body.model_fields_set:
+        _ensure_transportista_column()
+        updates['transportista'] = body.transportista or ''
     if not updates:
         raise HTTPException(status_code=400, detail="Nothing to update")
     try:
