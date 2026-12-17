@@ -1,12 +1,14 @@
 """Two consolidated admin digest emails (morning + evening) that replace
-what used to be 7 separate daily emails scattered across 08:00, 09:00 (x3),
-18:00, 21:00 (x2) and 22:00 Santiago time. Each section below reuses the
-same data-fetching function the old standalone email used (no query
-duplication) and renders a compact fragment; a section that has nothing to
-show simply returns None so the digest shrinks instead of padding itself
-with empty tables. One section failing (DB hiccup, missing Meta Ads data,
-etc.) is swallowed and logged so it never takes the rest of the digest
-down with it."""
+what used to be 6 separate daily emails scattered across 08:00, 09:00 (x2),
+18:00, 21:00 (x2) and 22:00 Santiago time. T&C signatures are deliberately
+NOT part of either digest — the owner wants those as their own separate
+per-booking emails at 09:00 (see _run_signature_summary_scheduler in
+main.py). Each section below reuses the same data-fetching function the
+old standalone email used (no query duplication) and renders a compact
+fragment; a section that has nothing to show simply returns None so the
+digest shrinks instead of padding itself with empty tables. One section
+failing (DB hiccup, missing Meta Ads data, etc.) is swallowed and logged
+so it never takes the rest of the digest down with it."""
 import logging
 from datetime import date, timedelta
 from typing import Optional
@@ -185,27 +187,6 @@ def _build_marketing_section(yesterday: date) -> Optional[str]:
         return None
 
 
-def _build_signatures_section(today: date) -> Optional[str]:
-    from app.booking.db import get_bookings_with_signatures_for_date, get_signatures_by_booking_ref
-    try:
-        bookings = get_bookings_with_signatures_for_date(today)
-        if not bookings:
-            return None
-        table_rows = []
-        for b in bookings:
-            sigs = get_signatures_by_booking_ref(b["booking_ref"])
-            num_people = b.get("num_people") or "?"
-            table_rows.append([
-                _fmt_hora(b.get("booking_time")), b.get("customer_name") or "-",
-                f"{len(sigs)}/{num_people}",
-            ])
-        body = _simple_table(["Hora", "Cliente", "Firmaron"], table_rows)
-        return _section("✍️", "Firmas T&C de hoy", body)
-    except Exception as e:
-        logger.error("daily_digest: signatures section failed: %s", e)
-        return None
-
-
 def _build_low_stock_section() -> Optional[str]:
     from app.db.connection import get_connection
     from app.booking.stock_router import _check_low_stock
@@ -334,7 +315,6 @@ def send_morning_digest_email() -> dict:
         _build_today_bookings_section(today),
         _build_yesterday_section(yesterday),
         _build_marketing_section(yesterday),
-        _build_signatures_section(today),
         _build_low_stock_section(),
         _build_tabla_shortfall_section(),
     ]

@@ -299,12 +299,38 @@ async def _run_email_sweeps_scheduler():
         await asyncio.sleep(1800)  # re-check every 30 minutes
 
 
+async def _run_signature_summary_scheduler():
+    """Every morning at 09:00 Santiago, send T&C signature summary for today's bookings."""
+    from zoneinfo import ZoneInfo
+    from datetime import datetime, timedelta
+    CHILE_TZ = ZoneInfo("America/Santiago")
+    SEND_HOUR = 9  # 09:00 Santiago
+
+    while True:
+        now = datetime.now(CHILE_TZ)
+        target = now.replace(hour=SEND_HOUR, minute=0, second=0, microsecond=0)
+        if now >= target:
+            target += timedelta(days=1)
+        wait_secs = (target - now).total_seconds()
+        logger.info("✍️ Signature summary scheduled in %.0f min (at %s Santiago)", wait_secs / 60, target.strftime("%H:%M %d/%m"))
+        await asyncio.sleep(wait_secs)
+        try:
+            from app.booking.signatures_email import run_daily_signature_summary_sweep
+            result = await asyncio.to_thread(run_daily_signature_summary_sweep)
+            logger.info("✍️ Signature summary sweep: %s", result)
+        except Exception as _e:
+            logger.error("Signature summary scheduler error: %s", _e)
+        await asyncio.sleep(60)
+
+
 async def _run_morning_digest_scheduler():
     """Every morning at 08:00 Santiago: one consolidated email — today's
     bookings, yesterday's summary (+ weekly on Mondays), Meta Ads results,
-    T&C signature status, low stock, tabla ingredient shortfalls. Replaces
-    what used to be 4 separate emails (daily_summary, signature_summary,
-    daily_meta_report, yesterday_weekly) — see app/booking/daily_digest_email.py."""
+    low stock, tabla ingredient shortfalls. T&C signatures stay as their
+    own separate per-booking emails at 09:00 (run_daily_signature_summary_sweep
+    above) — kept out of this digest at the owner's request. Replaces what
+    used to be 3 separate emails (daily_summary, daily_meta_report,
+    yesterday_weekly) — see app/booking/daily_digest_email.py."""
     from zoneinfo import ZoneInfo
     from datetime import datetime, timedelta
     CHILE_TZ = ZoneInfo("America/Santiago")
@@ -933,6 +959,7 @@ async def lifespan(app: FastAPI):
             # them silently flipping to 'cancelled' on their own.
             asyncio.create_task(_run_gyg_sync_scheduler()),
             asyncio.create_task(_run_email_sweeps_scheduler()),
+            asyncio.create_task(_run_signature_summary_scheduler()),
             asyncio.create_task(_run_morning_digest_scheduler()),
             asyncio.create_task(_run_evening_digest_scheduler()),
             asyncio.create_task(_run_pre_booking_notif_scheduler()),
@@ -951,7 +978,8 @@ async def lifespan(app: FastAPI):
             asyncio.create_task(_run_remuneraciones_pagos_recalcular_scheduler()),
         ])
         logger.info("📧 Email sweeps scheduler iniciado (followup, cada 30 min)")
-        logger.info("☀️ Morning digest scheduler iniciado (08:00 Santiago, reservas/ayer/marketing/firmas/stock)")
+        logger.info("✍️ Signature summary scheduler iniciado (09:00 Santiago)")
+        logger.info("☀️ Morning digest scheduler iniciado (08:00 Santiago, reservas/ayer/marketing/stock)")
         logger.info("🌙 Evening digest scheduler iniciado (21:00 Santiago, transportista/tabla/video/whatsapp/stock)")
         logger.info("⏰ Pre-booking notif scheduler iniciado (cada 10 min, 60 min antes)")
         logger.info("✍️ Signature check scheduler iniciado (cada 10 min, 60 min antes)")
