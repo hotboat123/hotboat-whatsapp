@@ -1013,10 +1013,12 @@ def auto_consume_past_bookings() -> dict:
 _CONFIRMED = ('confirmed', 'paid', 'aprobado', 'CONFIRMED')
 
 
-def check_and_alert_tabla_ingredients() -> dict:
+def check_and_alert_tabla_ingredients(send_email_alert: bool = True) -> dict:
     """
     Look at today's confirmed tabla bookings and alert if any ingredient
     is short. Called at 09:00 each morning so there's time to restock.
+    send_email_alert=False lets a caller (the morning digest) read the
+    shortfalls without triggering this function's own standalone email.
     """
     import json as _json
     from datetime import date
@@ -1099,7 +1101,8 @@ def check_and_alert_tabla_ingredients() -> dict:
                     })
 
     if shortfalls:
-        _send_tabla_shortfall_alert(shortfalls, booking_count, today)
+        if send_email_alert:
+            _send_tabla_shortfall_alert(shortfalls, booking_count, today)
     else:
         logger.info("Tabla ingredient check: all OK for %d bookings", booking_count)
 

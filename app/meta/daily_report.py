@@ -489,13 +489,13 @@ def generate_report(cur, report_date: Optional[date] = None) -> Dict[str, str]:
 
 def send_daily_meta_report(report_date: Optional[date] = None) -> Dict[str, Any]:
     """Generates and emails the report for `report_date` (default:
-    yesterday). No dedup table here on purpose — the 09:00 scheduler call
-    (see _run_daily_meta_report_scheduler in main.py) only runs on the
-    single replica holding the shared scheduler advisory lock, same as
-    every other daily sweep there, so it already fires exactly once per day
-    regardless of replica count. A manual call (see POST /api/admin/
-    meta-daily-report/send) passes its own report_date and doesn't need
-    that guarantee.
+    yesterday). This function itself is no longer called by its own daily
+    scheduler — the marketing section of the 08:00 morning digest (see
+    app/booking/daily_digest_email.py) calls generate_report() directly
+    instead, on the single replica holding the shared scheduler advisory
+    lock. send_daily_meta_report stays available for the admin panel's
+    manual "send now" trigger (POST /api/admin/meta-daily-report/send),
+    which passes its own report_date.
 
     Returns {"sent": False, "reason": "no_recipients"} if
     notification_emails is empty, otherwise whatever send_email() returns."""

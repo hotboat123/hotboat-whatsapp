@@ -117,8 +117,10 @@ def send_transportista_reminder_email(bookings: List[Dict[str, Any]], fecha: dat
 
 
 def run_transportista_reminder_sweep() -> Dict[str, Any]:
-    """Runs once daily (the evening before) — see
-    _run_transportista_reminder_scheduler() in main.py."""
+    """Runs once daily (the evening before). No longer called by its own
+    scheduler (folded into the 21:00 evening digest — see
+    app/booking/daily_digest_email.py); kept for the admin panel's manual
+    "send now" trigger."""
     from datetime import datetime
     tomorrow = (datetime.now(CHILE_TZ) + timedelta(days=1)).date()
     result: Dict[str, Any] = {"checked": tomorrow.isoformat(), "sent": 0, "missing": 0}

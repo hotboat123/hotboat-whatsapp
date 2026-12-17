@@ -339,10 +339,11 @@ def send_pending_video_daily_notification(bookings: list) -> None:
 
 
 def run_pending_video_daily_sweep() -> dict:
-    """Runs once daily at 22:00 Santiago — see
-    _run_pending_video_reminder_scheduler() in main.py. Sends one
-    consolidated email listing every booking still missing video_estado,
-    however old, so none go unnoticed."""
+    """Sends one consolidated email listing every booking still missing
+    video_estado, however old, so none go unnoticed. No longer called by
+    its own scheduler (folded into the 21:00 evening digest — see
+    app/booking/daily_digest_email.py); kept for the admin panel's manual
+    "send now" trigger."""
     result = {"checked": 0, "sent": 0}
     try:
         bookings = get_bookings_with_pending_video()

@@ -299,10 +299,14 @@ async def _run_email_sweeps_scheduler():
         await asyncio.sleep(1800)  # re-check every 30 minutes
 
 
-async def _run_daily_summary_scheduler():
-    """Every morning at 08:00 Santiago time, send the day's booking summary to the operator."""
+async def _run_morning_digest_scheduler():
+    """Every morning at 08:00 Santiago: one consolidated email — today's
+    bookings, yesterday's summary (+ weekly on Mondays), Meta Ads results,
+    T&C signature status, low stock, tabla ingredient shortfalls. Replaces
+    what used to be 4 separate emails (daily_summary, signature_summary,
+    daily_meta_report, yesterday_weekly) — see app/booking/daily_digest_email.py."""
     from zoneinfo import ZoneInfo
-    from datetime import datetime, timedelta, time as dtime
+    from datetime import datetime, timedelta
     CHILE_TZ = ZoneInfo("America/Santiago")
     SEND_HOUR = 8  # 08:00 Santiago
 
@@ -312,45 +316,23 @@ async def _run_daily_summary_scheduler():
         if now >= target:
             target += timedelta(days=1)
         wait_secs = (target - now).total_seconds()
-        logger.info("📅 Daily summary scheduled in %.0f min (at %s Santiago)", wait_secs / 60, target.strftime("%H:%M %d/%m"))
+        logger.info("☀️ Morning digest scheduled in %.0f min (at %s Santiago)", wait_secs / 60, target.strftime("%H:%M %d/%m"))
         await asyncio.sleep(wait_secs)
         try:
-            from app.booking.booking_email import send_daily_summary_email
-            result = await asyncio.to_thread(send_daily_summary_email)
-            logger.info("📅 Daily summary: %s", result)
+            from app.booking.daily_digest_email import send_morning_digest_email
+            result = await asyncio.to_thread(send_morning_digest_email)
+            logger.info("☀️ Morning digest: %s", result)
         except Exception as _e:
-            logger.error("Daily summary scheduler error: %s", _e)
+            logger.error("Morning digest scheduler error: %s", _e)
         await asyncio.sleep(60)  # safety gap to avoid double-fire
 
 
-async def _run_signature_summary_scheduler():
-    """Every morning at 09:00 Santiago, send T&C signature summary for today's bookings."""
-    from zoneinfo import ZoneInfo
-    from datetime import datetime, timedelta
-    CHILE_TZ = ZoneInfo("America/Santiago")
-    SEND_HOUR = 9  # 09:00 Santiago
-
-    while True:
-        now = datetime.now(CHILE_TZ)
-        target = now.replace(hour=SEND_HOUR, minute=0, second=0, microsecond=0)
-        if now >= target:
-            target += timedelta(days=1)
-        wait_secs = (target - now).total_seconds()
-        logger.info("✍️ Signature summary scheduled in %.0f min (at %s Santiago)", wait_secs / 60, target.strftime("%H:%M %d/%m"))
-        await asyncio.sleep(wait_secs)
-        try:
-            from app.booking.signatures_email import run_daily_signature_summary_sweep
-            result = await asyncio.to_thread(run_daily_signature_summary_sweep)
-            logger.info("✍️ Signature summary sweep: %s", result)
-        except Exception as _e:
-            logger.error("Signature summary scheduler error: %s", _e)
-        await asyncio.sleep(60)
-
-
-async def _run_whatsapp_daily_digest_scheduler():
-    """Every day at 21:00 Santiago: review today's WhatsApp conversations
-    that haven't turned into a booking yet, and email the operator which
-    ones look close to closing so none go cold overnight."""
+async def _run_evening_digest_scheduler():
+    """Every evening at 21:00 Santiago: one consolidated email — missing
+    transportista/tabla selection for tomorrow, pending videos, WhatsApp
+    conversations close to closing, low stock. Replaces what used to be 3
+    separate emails (transportista_reminder, pending_video_reminder,
+    whatsapp_daily_digest) — see app/booking/daily_digest_email.py."""
     from zoneinfo import ZoneInfo
     from datetime import datetime, timedelta
     CHILE_TZ = ZoneInfo("America/Santiago")
@@ -362,40 +344,14 @@ async def _run_whatsapp_daily_digest_scheduler():
         if now >= target:
             target += timedelta(days=1)
         wait_secs = (target - now).total_seconds()
-        logger.info("📲 WhatsApp daily digest scheduled in %.0f min (at %s Santiago)", wait_secs / 60, target.strftime("%H:%M %d/%m"))
+        logger.info("🌙 Evening digest scheduled in %.0f min (at %s Santiago)", wait_secs / 60, target.strftime("%H:%M %d/%m"))
         await asyncio.sleep(wait_secs)
         try:
-            from app.whatsapp.daily_digest import run_whatsapp_daily_digest
-            result = await asyncio.to_thread(run_whatsapp_daily_digest)
-            logger.info("📲 WhatsApp daily digest: %s", result)
+            from app.booking.daily_digest_email import send_evening_digest_email
+            result = await asyncio.to_thread(send_evening_digest_email)
+            logger.info("🌙 Evening digest: %s", result)
         except Exception as _e:
-            logger.error("WhatsApp daily digest scheduler error: %s", _e)
-        await asyncio.sleep(60)  # safety gap to avoid double-fire
-
-
-async def _run_daily_meta_report_scheduler():
-    """Every morning at 09:00 Santiago: email the Meta Ads report for
-    yesterday (spend/CPC/conversion funnel) — see app/meta/daily_report.py,
-    a Python port of hotboat-intelligence-dashboard's
-    scripts/daily_meta_report.js. Recipients: settings.notification_emails."""
-    from zoneinfo import ZoneInfo
-    from datetime import datetime, timedelta
-    CHILE_TZ = ZoneInfo("America/Santiago")
-    SEND_HOUR = 9  # 09:00 Santiago
-
-    while True:
-        now = datetime.now(CHILE_TZ)
-        target = now.replace(hour=SEND_HOUR, minute=0, second=0, microsecond=0)
-        if now >= target:
-            target += timedelta(days=1)
-        wait_secs = (target - now).total_seconds()
-        logger.info("📊 Daily Meta report scheduled in %.0f min (at %s Santiago)", wait_secs / 60, target.strftime("%H:%M %d/%m"))
-        await asyncio.sleep(wait_secs)
-        try:
-            from app.meta.daily_report import send_daily_meta_report
-            await asyncio.to_thread(send_daily_meta_report)
-        except Exception as _e:
-            logger.error("Daily Meta report scheduler error: %s", _e)
+            logger.error("Evening digest scheduler error: %s", _e)
         await asyncio.sleep(60)  # safety gap to avoid double-fire
 
 
@@ -484,87 +440,6 @@ async def _run_gift_card_abandoned_sweep_scheduler():
         await asyncio.sleep(POLL_SECONDS)
 
 
-async def _run_yesterday_weekly_scheduler():
-    """Every morning at 09:00 Santiago: send yesterday's bookings summary.
-    On Mondays also send the weekly summary."""
-    from zoneinfo import ZoneInfo
-    from datetime import datetime, timedelta
-    CHILE_TZ = ZoneInfo("America/Santiago")
-    SEND_HOUR = 9  # 09:00 Santiago
-
-    while True:
-        now = datetime.now(CHILE_TZ)
-        target = now.replace(hour=SEND_HOUR, minute=0, second=0, microsecond=0)
-        if now >= target:
-            target += timedelta(days=1)
-        wait_secs = (target - now).total_seconds()
-        logger.info("📬 Yesterday/weekly notif scheduled in %.0f min (at %s Santiago)", wait_secs / 60, target.strftime("%H:%M %d/%m"))
-        await asyncio.sleep(wait_secs)
-        try:
-            from app.booking.booking_email import send_yesterday_summary_email, send_weekly_summary_email
-            today = datetime.now(CHILE_TZ)
-            result_daily = await asyncio.to_thread(send_yesterday_summary_email)
-            logger.info("📬 Yesterday summary: %s", result_daily)
-            if today.weekday() == 0:  # Monday
-                result_weekly = await asyncio.to_thread(send_weekly_summary_email)
-                logger.info("📆 Weekly summary: %s", result_weekly)
-        except Exception as _e:
-            logger.error("Yesterday/weekly summary scheduler error: %s", _e)
-        await asyncio.sleep(60)
-
-
-async def _run_pending_video_reminder_scheduler():
-    """Every night at 22:00 Santiago: email the admin every booking whose
-    video_estado is still blank ("pendiente de marcar"), however old —
-    repeats every night until each one is marked resolved."""
-    from zoneinfo import ZoneInfo
-    from datetime import datetime, timedelta
-    CHILE_TZ = ZoneInfo("America/Santiago")
-    SEND_HOUR = 22  # 22:00 Santiago
-
-    while True:
-        now = datetime.now(CHILE_TZ)
-        target = now.replace(hour=SEND_HOUR, minute=0, second=0, microsecond=0)
-        if now >= target:
-            target += timedelta(days=1)
-        wait_secs = (target - now).total_seconds()
-        logger.info("🎥 Pending video reminder scheduled in %.0f min (at %s Santiago)", wait_secs / 60, target.strftime("%H:%M %d/%m"))
-        await asyncio.sleep(wait_secs)
-        try:
-            from app.booking.post_visit_check_email import run_pending_video_daily_sweep
-            result = await asyncio.to_thread(run_pending_video_daily_sweep)
-            logger.info("🎥 Pending video reminder sweep: %s", result)
-        except Exception as _e:
-            logger.error("Pending video reminder scheduler error: %s", _e)
-        await asyncio.sleep(60)
-
-
-async def _run_transportista_reminder_scheduler():
-    """Every evening at 18:00 Santiago: check tomorrow's bookings for a
-    transport/traslado extra with nobody assigned to drive it yet, and email
-    the admin so it doesn't get noticed the morning of (or not at all)."""
-    from zoneinfo import ZoneInfo
-    from datetime import datetime, timedelta
-    CHILE_TZ = ZoneInfo("America/Santiago")
-    SEND_HOUR = 18  # 18:00 Santiago, the evening before
-
-    while True:
-        now = datetime.now(CHILE_TZ)
-        target = now.replace(hour=SEND_HOUR, minute=0, second=0, microsecond=0)
-        if now >= target:
-            target += timedelta(days=1)
-        wait_secs = (target - now).total_seconds()
-        logger.info("🚐 Transportista reminder scheduled in %.0f min (at %s Santiago)", wait_secs / 60, target.strftime("%H:%M %d/%m"))
-        await asyncio.sleep(wait_secs)
-        try:
-            from app.booking.transporte_notifications import run_transportista_reminder_sweep
-            result = await asyncio.to_thread(run_transportista_reminder_sweep)
-            logger.info("🚐 Transportista reminder sweep: %s", result)
-        except Exception as _e:
-            logger.error("Transportista reminder scheduler error: %s", _e)
-        await asyncio.sleep(60)
-
-
 async def _run_flujo_caja_sheets_sync_scheduler():
     """Reconcile flujo_caja_movimientos with the Google Sheet every 60s —
     pulls manual Sheet edits into the DB, pushes DB-side changes that
@@ -637,24 +512,17 @@ async def _run_remuneraciones_pagos_recalcular_scheduler():
 
 async def _run_stock_consume_scheduler():
     """
-    Stock scheduler (Santiago time):
-      • Every 15 min: consume stock for reservations that have already FINISHED
-        (date + time + trip duration in the past), so a tabla is discounted
-        shortly after that customer's reservation ends.
-      • 09:00 and 21:00: send low-stock alert email if any product is below
-        its minimum — twice a day avoids the inbox getting flooded every 15 min.
-      • Once daily at 09:00: also check today's tabla ingredient shortfalls.
-    Also runs once 45 s after startup to catch anything missed.
-    """
-    from zoneinfo import ZoneInfo
-    from datetime import datetime
-    CHILE_TZ = ZoneInfo("America/Santiago")
+    Every 15 min: consume stock for reservations that have already FINISHED
+    (date + time + trip duration in the past), so a tabla is discounted
+    shortly after that customer's reservation ends. Also runs once 45 s
+    after startup to catch anything missed.
 
+    Low-stock and tabla-ingredient-shortfall alerts used to be sent from
+    this scheduler at 09:00/21:00; they're now read (not sent) by the
+    morning/evening digest schedulers instead — see
+    app/booking/daily_digest_email.py.
+    """
     CONSUME_INTERVAL_SECONDS = 15 * 60
-    # Track the last (date, hour) pair for which each alert was sent
-    # so it fires at most once per window, even if the loop drifts.
-    last_morning_date = None   # 09:00 window
-    last_evening_date = None   # 21:00 window
 
     # ── startup pass ──────────────────────────────────────────────────────────
     await asyncio.sleep(45)
@@ -669,40 +537,12 @@ async def _run_stock_consume_scheduler():
     while True:
         # Consume finished reservations
         try:
-            from app.booking.stock_router import auto_consume_past_bookings, _send_low_stock_alert
+            from app.booking.stock_router import auto_consume_past_bookings
             result = await asyncio.to_thread(auto_consume_past_bookings)
             logger.info("📦 Stock auto-consume: %s", result)
         except Exception as _e:
             logger.error("Stock auto-consume scheduler error: %s", _e)
             result = {}
-
-        now = datetime.now(CHILE_TZ)
-        today = now.date()
-
-        # ── Low-stock alert: 09:00 and 21:00 only ─────────────────────────────
-        is_morning = now.hour == 9  and last_morning_date != today
-        is_evening = now.hour == 21 and last_evening_date != today
-        if is_morning or is_evening:
-            low_alerts = result.get("low_stock_alerts", [])
-            if low_alerts:
-                try:
-                    await asyncio.to_thread(_send_low_stock_alert, low_alerts)
-                    logger.info("📧 Low-stock alert sent (%d productos) at %02d:xx",
-                                len(low_alerts), now.hour)
-                except Exception as _e:
-                    logger.error("Low-stock alert send failed: %s", _e)
-            if is_morning:
-                last_morning_date = today
-            if is_evening:
-                last_evening_date = today
-
-        # ── Morning tabla ingredient shortfall: 09:00 only ────────────────────
-        if is_morning:
-            try:
-                from app.booking.stock_router import check_and_alert_tabla_ingredients
-                await asyncio.to_thread(check_and_alert_tabla_ingredients)
-            except Exception as _e:
-                logger.error("Tabla ingredient check error: %s", _e)
 
         await asyncio.sleep(CONSUME_INTERVAL_SECONDS)
 
@@ -1093,18 +933,13 @@ async def lifespan(app: FastAPI):
             # them silently flipping to 'cancelled' on their own.
             asyncio.create_task(_run_gyg_sync_scheduler()),
             asyncio.create_task(_run_email_sweeps_scheduler()),
-            asyncio.create_task(_run_daily_summary_scheduler()),
-            asyncio.create_task(_run_signature_summary_scheduler()),
-            asyncio.create_task(_run_daily_meta_report_scheduler()),
-            asyncio.create_task(_run_whatsapp_daily_digest_scheduler()),
+            asyncio.create_task(_run_morning_digest_scheduler()),
+            asyncio.create_task(_run_evening_digest_scheduler()),
             asyncio.create_task(_run_pre_booking_notif_scheduler()),
             asyncio.create_task(_run_signature_check_scheduler()),
             asyncio.create_task(_run_post_visit_check_scheduler()),
             asyncio.create_task(_run_post_visit_check_reminder_scheduler()),
             asyncio.create_task(_run_gift_card_abandoned_sweep_scheduler()),
-            asyncio.create_task(_run_yesterday_weekly_scheduler()),
-            asyncio.create_task(_run_transportista_reminder_scheduler()),
-            asyncio.create_task(_run_pending_video_reminder_scheduler()),
             asyncio.create_task(_run_stock_consume_scheduler()),
             asyncio.create_task(_run_visitor_session_closer_scheduler()),
             asyncio.create_task(run_followup_nudge_scheduler()),
@@ -1116,18 +951,13 @@ async def lifespan(app: FastAPI):
             asyncio.create_task(_run_remuneraciones_pagos_recalcular_scheduler()),
         ])
         logger.info("📧 Email sweeps scheduler iniciado (followup, cada 30 min)")
-        logger.info("📅 Daily summary scheduler iniciado (08:00 Santiago)")
-        logger.info("✍️ Signature summary scheduler iniciado (09:00 Santiago)")
-        logger.info("📊 Daily Meta report scheduler iniciado (09:00 Santiago)")
-        logger.info("📲 WhatsApp daily digest scheduler iniciado (21:00 Santiago, conversaciones por cerrar)")
+        logger.info("☀️ Morning digest scheduler iniciado (08:00 Santiago, reservas/ayer/marketing/firmas/stock)")
+        logger.info("🌙 Evening digest scheduler iniciado (21:00 Santiago, transportista/tabla/video/whatsapp/stock)")
         logger.info("⏰ Pre-booking notif scheduler iniciado (cada 10 min, 60 min antes)")
         logger.info("✍️ Signature check scheduler iniciado (cada 10 min, 60 min antes)")
         logger.info("📋 Post-visit check scheduler iniciado (cada 10 min, 3h después del inicio)")
         logger.info("🔁 Post-visit check reminder scheduler iniciado (cada 10 min, 5h después del inicio, solo si falta algo)")
         logger.info("🎁 Gift card abandoned-cart scheduler iniciado (cada 2 min, 5 min sin pagar)")
-        logger.info("📬 Yesterday/weekly notif scheduler iniciado (09:00 Santiago, lunes también semanal)")
-        logger.info("🚐 Transportista reminder scheduler iniciado (18:00 Santiago, reservas de mañana sin asignar)")
-        logger.info("🎥 Pending video reminder scheduler iniciado (22:00 Santiago, todos los días hasta marcar)")
         logger.info("💬 Follow-up nudge scheduler iniciado (cada 15s, envía a los 2 min sin respuesta)")
         logger.info(f"⚠️ Unanswered-alert scheduler iniciado (cada 30s, alerta al operador a los {UNANSWERED_ALERT_MINUTES} min sin respuesta)")
         logger.info("🦜 CSAT survey scheduler iniciado (cada 60s, envía a las 23h50m sin mensajes)")

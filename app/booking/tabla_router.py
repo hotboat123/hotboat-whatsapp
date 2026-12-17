@@ -494,6 +494,60 @@ async def get_tabla_info(booking_ref: str):
     }
 
 
+def _has_tabla_extra(extras_json) -> bool:
+    """Mirrors transporte_notifications._has_transporte_extra: true if the
+    booking has a tabla item in extras_json, whether still the generic
+    pre-selection key (e.g. 'tabla_de_picoteo') or the resolved
+    'tabla__<type>' key written by write_tabla_extra() once chosen."""
+    from app.booking.admin_router import _normalize_extras_to_dict
+
+    flat = _normalize_extras_to_dict(extras_json)
+    for key, val in flat.items():
+        name = (val.get("name") if isinstance(val, dict) else "") or ""
+        haystack = f"{key} {name}".lower()
+        if "tabla" in haystack:
+            return True
+    return False
+
+
+def get_bookings_missing_tabla_selection(fecha) -> List[dict]:
+    """Bookings on `fecha` that have a tabla extra but whose client never
+    finished choosing ingredients (no completed tabla_selections row) —
+    same day-before reminder pattern as
+    transporte_notifications.get_bookings_needing_transportista."""
+    from app.db.connection import get_connection
+
+    out: List[dict] = []
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT aa.id, aa.source, aa.source_id, aa.nombre_cliente,
+                       aa.telefono, aa.fecha, aa.hora, aa.extras_json
+                FROM all_appointments aa
+                WHERE aa.fecha = %s
+                  AND aa.status NOT IN ('cancelled', 'cancelada')
+            """, (fecha,))
+            cols = [d[0] for d in cur.description]
+            rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+
+            for r in rows:
+                if not _has_tabla_extra(r["extras_json"]):
+                    continue
+                booking_ref = (
+                    r["source_id"] if r.get("source") == "hotboat_web" and r.get("source_id")
+                    else f"AA-{r['id']}"
+                )
+                cur.execute(
+                    "SELECT 1 FROM tabla_selections WHERE booking_ref=%s AND completed_at IS NOT NULL",
+                    (booking_ref,),
+                )
+                if cur.fetchone():
+                    continue
+                r["booking_ref"] = booking_ref
+                out.append(r)
+    return out
+
+
 @tabla_router.post("/api/tabla/{booking_ref}")
 async def submit_tabla(booking_ref: str, payload: TablaPayload):
     from app.db.connection import get_connection

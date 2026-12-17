@@ -1,0 +1,394 @@
+"""Two consolidated admin digest emails (morning + evening) that replace
+what used to be 7 separate daily emails scattered across 08:00, 09:00 (x3),
+18:00, 21:00 (x2) and 22:00 Santiago time. Each section below reuses the
+same data-fetching function the old standalone email used (no query
+duplication) and renders a compact fragment; a section that has nothing to
+show simply returns None so the digest shrinks instead of padding itself
+with empty tables. One section failing (DB hiccup, missing Meta Ads data,
+etc.) is swallowed and logged so it never takes the rest of the digest
+down with it."""
+import logging
+from datetime import date, timedelta
+from typing import Optional
+from zoneinfo import ZoneInfo
+
+logger = logging.getLogger(__name__)
+
+CHILE_TZ = ZoneInfo("America/Santiago")
+_FALLBACK_TO = "hotboatnotification@gmail.com"
+
+
+def _recipients(settings) -> list:
+    raw = (getattr(settings, "notification_emails", "") or "").strip()
+    if raw:
+        return [e.strip() for e in raw.split(",") if e.strip()]
+    return [_FALLBACK_TO]
+
+
+def _from_addr(settings) -> str:
+    return (
+        (getattr(settings, "resend_from_confirmations", "") or "").strip()
+        or (getattr(settings, "email_from", "") or "").strip()
+        or "onboarding@resend.dev"
+    )
+
+
+def _fmt_clp(v) -> str:
+    try:
+        return f"${int(float(v or 0)):,}".replace(",", ".")
+    except Exception:
+        return "$0"
+
+
+def _fmt_hora(v) -> str:
+    return str(v or "")[:5]
+
+
+def _section(icon: str, title: str, body_html: str, note: str = "") -> str:
+    note_html = f'<p style="margin:6px 0 0;color:#64748b;font-size:12px">{note}</p>' if note else ""
+    return f"""
+<tr><td style="padding:0 24px 22px">
+  <div style="background:#131c2e;border-radius:12px;border:1px solid #1e2d45;padding:18px 20px">
+    <h3 style="margin:0 0 12px;color:#f1f5f9;font-size:15px;font-weight:700">{icon} {title}</h3>
+    {body_html}
+    {note_html}
+  </div>
+</td></tr>"""
+
+
+def _simple_table(headers: list, rows: list) -> str:
+    th = "".join(f'<th style="padding:6px 8px;text-align:left;color:#64748b;font-size:10px;text-transform:uppercase;border-bottom:1px solid #1e2d45">{h}</th>' for h in headers)
+    trs = "".join(
+        "<tr>" + "".join(f'<td style="padding:7px 8px;border-bottom:1px solid #1e2d45;color:#e2e8f0;font-size:13px">{c}</td>' for c in r) + "</tr>"
+        for r in rows
+    )
+    return f'<table width="100%" cellspacing="0" style="border-collapse:collapse"><tr>{th}</tr>{trs}</table>'
+
+
+def _digest_wrapper(title: str, subtitle: str, sections_html: str) -> str:
+    return f"""<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#0b1120;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#0b1120;padding:24px 0">
+<tr><td align="center">
+<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px">
+<tr><td style="padding:4px 24px 20px">
+  <h1 style="margin:0;color:#f8fafc;font-size:20px;font-weight:800">{title}</h1>
+  <p style="margin:4px 0 0;color:#64748b;font-size:13px">{subtitle}</p>
+</td></tr>
+{sections_html}
+<tr><td style="padding:4px 24px 20px;text-align:center;color:#475569;font-size:11px">
+  HotBoat Chile · resumen automático
+</td></tr>
+</table>
+</td></tr></table>
+</body></html>"""
+
+
+# ── Morning sections ──────────────────────────────────────────────────────────
+
+def _build_today_bookings_section(today: date) -> Optional[str]:
+    from app.db.connection import get_connection
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT nombre_cliente, hora, num_personas, ingreso_total, telefono
+                    FROM all_appointments
+                    WHERE fecha = %s AND status = 'confirmed'
+                    ORDER BY hora ASC NULLS LAST
+                """, (today.isoformat(),))
+                rows = cur.fetchall()
+        n = len(rows)
+        total_pax = sum(int(r[2] or 0) for r in rows)
+        total_rev = sum(float(r[3] or 0) for r in rows)
+        summary = f'<p style="margin:0 0 10px;color:#94a3b8;font-size:13px">{n} reserva(s) · {total_pax} personas · {_fmt_clp(total_rev)}</p>'
+        if not rows:
+            body = summary + '<p style="color:#94a3b8;font-size:13px;margin:0">😴 No hay reservas para hoy.</p>'
+        else:
+            table_rows = [[_fmt_hora(r[1]), r[0] or "-", r[2] or "-", _fmt_clp(r[3]), r[4] or "-"] for r in rows]
+            body = summary + _simple_table(["Hora", "Cliente", "Pax", "Total", "Teléfono"], table_rows)
+        return _section("📅", f"Reservas de hoy ({today.strftime('%d/%m')})", body)
+    except Exception as e:
+        logger.error("daily_digest: today_bookings section failed: %s", e)
+        return None
+
+
+def _build_yesterday_section(yesterday: date) -> Optional[str]:
+    from app.db.connection import get_connection
+    weekday_es = {"Monday": "Lunes", "Tuesday": "Martes", "Wednesday": "Miércoles",
+                  "Thursday": "Jueves", "Friday": "Viernes", "Saturday": "Sábado", "Sunday": "Domingo"}
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT nombre_cliente, hora, num_personas, ingreso_total,
+                           ciudad_origen, como_supieron
+                    FROM all_appointments
+                    WHERE fecha = %s AND status NOT IN ('cancelled','rejected')
+                    ORDER BY hora ASC NULLS LAST
+                """, (yesterday.isoformat(),))
+                rows = cur.fetchall()
+        n = len(rows)
+        total_pax = sum(int(r[2] or 0) for r in rows)
+        total_rev = sum(float(r[3] or 0) for r in rows)
+        n_alerts = sum(1 for r in rows if not r[4] or not r[5])
+        summary = f'<p style="margin:0 0 10px;color:#94a3b8;font-size:13px">{n} reserva(s) · {total_pax} personas · {_fmt_clp(total_rev)}</p>'
+        alert_html = (
+            f'<p style="margin:0 0 10px;color:#f87171;font-size:13px;font-weight:700">🚨 {n_alerts} con datos incompletos (ciudad/cómo nos conoció)</p>'
+            if n_alerts else ""
+        )
+        if not rows:
+            body = summary + '<p style="color:#94a3b8;font-size:13px;margin:0">Sin reservas el día anterior.</p>'
+        else:
+            table_rows = [[_fmt_hora(r[1]), r[0] or "-", r[2] or "-", _fmt_clp(r[3])] for r in rows]
+            body = summary + alert_html + _simple_table(["Hora", "Cliente", "Pax", "Total"], table_rows)
+        weekday_name = weekday_es.get(yesterday.strftime("%A"), yesterday.strftime("%A"))
+        return _section("📋", f"Resumen de ayer ({weekday_name} {yesterday.strftime('%d/%m')})", body)
+    except Exception as e:
+        logger.error("daily_digest: yesterday section failed: %s", e)
+        return None
+
+
+def _build_weekly_section(today: date) -> Optional[str]:
+    """Only meaningful on Mondays (mirrors the old send_weekly_summary_email
+    schedule) — caller decides whether to include it."""
+    from app.db.connection import get_connection
+    week_end = today - timedelta(days=1)
+    week_start = today - timedelta(days=7)
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    SELECT COUNT(*), COALESCE(SUM(NULLIF(num_personas,'')::integer),0), COALESCE(SUM(ingreso_total),0)
+                    FROM all_appointments
+                    WHERE fecha BETWEEN %s AND %s AND status NOT IN ('cancelled','rejected')
+                """, (week_start, week_end))
+                n, pax, rev = cur.fetchone()
+        body = f'<p style="margin:0;color:#94a3b8;font-size:13px">{n} reserva(s) · {pax} personas · {_fmt_clp(rev)} en la semana</p>'
+        return _section("📆", f"Semana {week_start.strftime('%d/%m')}–{week_end.strftime('%d/%m')}", body)
+    except Exception as e:
+        logger.error("daily_digest: weekly section failed: %s", e)
+        return None
+
+
+def _build_marketing_section(yesterday: date) -> Optional[str]:
+    from app.db.connection import get_connection
+    from app.meta.daily_report import generate_report
+    try:
+        with get_connection() as conn:
+            with conn.cursor() as cur:
+                report = generate_report(cur, yesterday)
+        return _section("📊", "Resultados de marketing (Meta Ads, ayer)", report["html"])
+    except Exception as e:
+        logger.error("daily_digest: marketing section failed: %s", e)
+        return None
+
+
+def _build_signatures_section(today: date) -> Optional[str]:
+    from app.booking.db import get_bookings_with_signatures_for_date, get_signatures_by_booking_ref
+    try:
+        bookings = get_bookings_with_signatures_for_date(today)
+        if not bookings:
+            return None
+        table_rows = []
+        for b in bookings:
+            sigs = get_signatures_by_booking_ref(b["booking_ref"])
+            num_people = b.get("num_people") or "?"
+            table_rows.append([
+                _fmt_hora(b.get("booking_time")), b.get("customer_name") or "-",
+                f"{len(sigs)}/{num_people}",
+            ])
+        body = _simple_table(["Hora", "Cliente", "Firmaron"], table_rows)
+        return _section("✍️", "Firmas T&C de hoy", body)
+    except Exception as e:
+        logger.error("daily_digest: signatures section failed: %s", e)
+        return None
+
+
+def _build_low_stock_section() -> Optional[str]:
+    from app.db.connection import get_connection
+    from app.booking.stock_router import _check_low_stock
+    try:
+        with get_connection() as conn:
+            alerts = _check_low_stock(conn)
+        if not alerts:
+            return None
+        table_rows = [[a["name"], f"{a['current_stock']} {a['unit']}", f"{a['min_stock']} {a['unit']}"] for a in alerts]
+        body = _simple_table(["Producto", "Stock actual", "Mínimo"], table_rows)
+        return _section("⚠️", f"Stock bajo mínimo ({len(alerts)})", body)
+    except Exception as e:
+        logger.error("daily_digest: low_stock section failed: %s", e)
+        return None
+
+
+def _build_tabla_shortfall_section() -> Optional[str]:
+    from app.booking.stock_router import check_and_alert_tabla_ingredients
+    try:
+        result = check_and_alert_tabla_ingredients(send_email_alert=False)
+        shortfalls = result.get("shortfalls") or []
+        if not shortfalls:
+            return None
+        table_rows = [[s["ingredient"], f"{s['current']} {s['unit']}", f"{s['needed']} {s['unit']}", f"-{s['falta']} {s['unit']}"] for s in shortfalls]
+        body = _simple_table(["Ingrediente", "Stock", "Necesario", "Falta"], table_rows)
+        return _section("🥗", "Ingredientes insuficientes para tablas de hoy", body,
+                        note=f"{result.get('bookings_with_tabla', 0)} reserva(s) con tabla hoy")
+    except Exception as e:
+        logger.error("daily_digest: tabla_shortfall section failed: %s", e)
+        return None
+
+
+# ── Evening sections ──────────────────────────────────────────────────────────
+
+def _build_transportista_section(tomorrow: date) -> Optional[str]:
+    from app.booking.transporte_notifications import get_bookings_needing_transportista
+    try:
+        bookings = get_bookings_needing_transportista(tomorrow)
+        if not bookings:
+            return None
+        table_rows = [[b.get("nombre_cliente") or "-", _fmt_hora(b.get("hora")), b.get("telefono") or "-"] for b in bookings]
+        body = _simple_table(["Cliente", "Hora", "Teléfono"], table_rows)
+        return _section("🚐", f"Falta transportista — mañana ({tomorrow.strftime('%d/%m')})", body)
+    except Exception as e:
+        logger.error("daily_digest: transportista section failed: %s", e)
+        return None
+
+
+def _build_tabla_missing_section(tomorrow: date) -> Optional[str]:
+    from app.booking.tabla_router import get_bookings_missing_tabla_selection
+    try:
+        bookings = get_bookings_missing_tabla_selection(tomorrow)
+        if not bookings:
+            return None
+        table_rows = [[b.get("nombre_cliente") or "-", _fmt_hora(b.get("hora")), b.get("telefono") or "-"] for b in bookings]
+        body = _simple_table(["Cliente", "Hora", "Teléfono"], table_rows)
+        return _section("🧺", f"Falta elegir tabla — mañana ({tomorrow.strftime('%d/%m')})", body,
+                         note="El cliente todavía no terminó de elegir los ingredientes de su tabla.")
+    except Exception as e:
+        logger.error("daily_digest: tabla_missing section failed: %s", e)
+        return None
+
+
+def _build_pending_video_section() -> Optional[str]:
+    from app.booking.post_visit_check_email import get_bookings_with_pending_video
+    try:
+        bookings = get_bookings_with_pending_video(lookback_days=7)
+        if not bookings:
+            return None
+        table_rows = [[b.get("customer_name") or "-", str(b.get("fecha") or "")[:10], _fmt_hora(b.get("hora")), b.get("booking_ref") or "-"] for b in bookings]
+        body = _simple_table(["Cliente", "Fecha", "Hora", "Ref"], table_rows)
+        return _section("🎥", f"Videos pendientes de enviar ({len(bookings)})", body)
+    except Exception as e:
+        logger.error("daily_digest: pending_video section failed: %s", e)
+        return None
+
+
+def _build_whatsapp_digest_section(today: date) -> Optional[str]:
+    from app.whatsapp.daily_digest import _conversations_for_day, _phones_with_confirmed_booking, _classify_with_llm, _EXCLUDED_LEAD_STATUSES, _wa_link, _popeye_link
+    try:
+        conversations = _conversations_for_day(today)
+        open_phones = [p for p, c in conversations.items() if c.get("lead_status") not in _EXCLUDED_LEAD_STATUSES and c["turns"]]
+        booked = _phones_with_confirmed_booking(open_phones)
+        candidates = [conversations[p] for p in open_phones if p not in booked]
+        if not candidates:
+            return None
+        flagged = _classify_with_llm(candidates)
+        if not flagged:
+            return None
+        by_phone = {c["phone"]: c for c in candidates}
+        rows_html = ""
+        for f in flagged:
+            c = by_phone.get(f.get("phone"))
+            if not c:
+                continue
+            urgency = f.get("urgency")
+            badge_bg, badge_color, badge_txt = ("#3b1118", "#f87171", "🔥 alta") if urgency == "alta" else ("#3a2a0f", "#fbbf24", "🟡 media")
+            rows_html += f"""
+            <div style="border-bottom:1px solid #1e2d45;padding:10px 0">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+                <strong style="color:#f1f5f9;font-size:14px">{c.get('name') or 'Sin nombre'}</strong>
+                <span style="background:{badge_bg};color:{badge_color};border-radius:12px;padding:2px 10px;font-size:11px;font-weight:700">{badge_txt}</span>
+              </div>
+              <div style="color:#94a3b8;font-size:13px;margin-bottom:6px">{f.get('reason') or '-'}</div>
+              <a href="{_popeye_link(f.get('phone'))}" style="color:#38bdf8;font-size:12px;margin-right:12px">🦜 Popeye</a>
+              <a href="{_wa_link(f.get('phone'))}" style="color:#38bdf8;font-size:12px">💬 WhatsApp</a>
+            </div>"""
+        return _section("📲", f"WhatsApp cerca de cerrar ({len(flagged)})", rows_html,
+                         note=f"{len(candidates)} conversación(es) sin reserva revisadas")
+    except Exception as e:
+        logger.error("daily_digest: whatsapp section failed: %s", e)
+        return None
+
+
+# ── Senders ────────────────────────────────────────────────────────────────────
+
+def send_morning_digest_email() -> dict:
+    from app.config import get_settings
+    from app.email.send_email import send_email
+
+    settings = get_settings()
+    today = date.today()
+    yesterday = today - timedelta(days=1)
+
+    builders = [
+        _build_today_bookings_section(today),
+        _build_yesterday_section(yesterday),
+        _build_marketing_section(yesterday),
+        _build_signatures_section(today),
+        _build_low_stock_section(),
+        _build_tabla_shortfall_section(),
+    ]
+    if today.weekday() == 0:  # Monday
+        builders.insert(2, _build_weekly_section(today))
+
+    sections = [s for s in builders if s]
+    html = _digest_wrapper(
+        "☀️ Resumen de la mañana",
+        f"{today.strftime('%d/%m/%Y')} · HotBoat",
+        "".join(sections),
+    )
+    result = send_email(
+        to=_recipients(settings), subject=f"☀️ HotBoat — resumen de la mañana {today.strftime('%d/%m')}",
+        html=html, from_address=_from_addr(settings), trigger="morning_digest",
+    )
+    out = {"sent": result.get("sent"), "sections": len(sections)}
+    if result.get("sent"):
+        logger.info("morning_digest: sent (%d sections)", len(sections))
+    else:
+        out["reason"] = result.get("reason")
+        logger.error("morning_digest: send error: %s", result.get("reason"))
+    return out
+
+
+def send_evening_digest_email() -> dict:
+    from app.config import get_settings
+    from app.email.send_email import send_email
+
+    settings = get_settings()
+    today = date.today()
+    tomorrow = today + timedelta(days=1)
+
+    sections = [s for s in [
+        _build_transportista_section(tomorrow),
+        _build_tabla_missing_section(tomorrow),
+        _build_pending_video_section(),
+        _build_whatsapp_digest_section(today),
+        _build_low_stock_section(),
+    ] if s]
+
+    html = _digest_wrapper(
+        "🌙 Resumen de la noche",
+        f"{today.strftime('%d/%m/%Y')} · HotBoat",
+        "".join(sections),
+    )
+    result = send_email(
+        to=_recipients(settings), subject=f"🌙 HotBoat — resumen de la noche {today.strftime('%d/%m')}",
+        html=html, from_address=_from_addr(settings), trigger="evening_digest",
+    )
+    out = {"sent": result.get("sent"), "sections": len(sections)}
+    if result.get("sent"):
+        logger.info("evening_digest: sent (%d sections)", len(sections))
+    else:
+        out["reason"] = result.get("reason")
+        logger.error("evening_digest: send error: %s", result.get("reason"))
+    return out
