@@ -7,6 +7,7 @@ GEMINI_API_KEY check for the same pattern.
 """
 import json
 import logging
+import re
 from typing import Optional
 
 from app.config import get_settings
@@ -120,11 +121,19 @@ def push_row(mov_id: int) -> None:
                     # la autodetecta, y con las columnas computadas ya escritas
                     # en otras filas puede confundir el ancho real y pegar la
                     # fila nueva corrida (pasó antes con un layout distinto).
-                    ws.append_row(values, value_input_option="USER_ENTERED",
-                                  table_range=f"A1:{LAST_COL}1")
-                    # Row count right after append — safe because this whole
-                    # function only runs on the single scheduler-lock winner.
-                    sheet_row = len(ws.get_all_values())
+                    resp = ws.append_row(values, value_input_option="USER_ENTERED",
+                                          table_range=f"A1:{LAST_COL}1")
+                    # Lee la fila real donde quedó escrita del propio response
+                    # de la API (updates.updatedRange, ej. "Sheet1!A163:I163") —
+                    # NUNCA re-leer con get_all_values() para inferirla: un
+                    # rango "usado" de la hoja más grande que el contenido real
+                    # (filas en blanco que cuentan igual para la API) hace que
+                    # todos los pushes calculen la MISMA fila fantasma, pisando
+                    # el mismo rango una y otra vez (pasó entre el 2026-12-11 y
+                    # el 2026-12-17 — ver resync histórico de ese período).
+                    updated_range = (resp or {}).get("updates", {}).get("updatedRange", "")
+                    m = re.search(r"![A-Z]+(\d+)", updated_range)
+                    sheet_row = int(m.group(1)) if m else len(ws.get_all_values())
 
                 # sheet_snapshot solo guarda los campos bidireccionales (los
                 # que de verdad puede editar un humano) — _row_values(mov) sin
