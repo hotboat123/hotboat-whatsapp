@@ -635,7 +635,7 @@ def get_bookings_for_signature_check(window_minutes: int = 20, target_minutes_ah
                 WHERE (fecha + COALESCE(hora, '12:00:00'::time)) AT TIME ZONE 'America/Santiago'
                       BETWEEN (NOW() + INTERVAL '{target_minutes_ahead - half} minutes')
                           AND (NOW() + INTERVAL '{target_minutes_ahead + half} minutes')
-                  AND status NOT IN ('cancelled', 'cancelada', 'solicitud')
+                  AND status = 'confirmed'
                   AND signature_check_notif_sent_at IS NULL
             """)
             cols = ["id", "booking_ref", "customer_name", "customer_phone", "customer_email",
