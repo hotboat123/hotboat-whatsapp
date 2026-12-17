@@ -15828,15 +15828,20 @@ async function openCommissionsModal(){
   };
   const el = document.getElementById('fin-comm-rows');
   el.innerHTML = METHODS.map(m=>{
-    const cfg = _finCommissions[m] || {rate:0, iva_included:false};
+    const cfg = _finCommissions[m] || {rate:0, fixed:0, iva_included:false};
     return `<div style="display:flex;align-items:center;gap:.6rem;padding:.5rem .6rem;background:var(--surface);border-radius:8px">
       <span style="flex:1;font-size:.82rem">${METHOD_LABELS[m]||m}</span>
       <label style="display:flex;align-items:center;gap:.3rem;font-size:.75rem;color:var(--muted)">
         <input type="checkbox" id="fc-iva-${m}" ${cfg.iva_included?'checked':''}>IVA incluido
       </label>
-      <input type="number" id="fc-rate-${m}" value="${((cfg.rate||0)*100).toFixed(2)}" min="0" max="20" step="0.01"
+      <input type="number" id="fc-rate-${m}" value="${((cfg.rate||0)*100).toFixed(3)}" min="0" max="20" step="0.001"
+        title="Comisión variable (% del monto)"
         style="width:70px;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:.28rem .5rem;font-size:.8rem;outline:none;text-align:right">
       <span style="color:var(--muted);font-size:.75rem">%</span>
+      <span style="color:var(--muted);font-size:.75rem">+ $</span>
+      <input type="number" id="fc-fixed-${m}" value="${cfg.fixed||0}" min="0" step="1"
+        title="Comisión fija por transacción"
+        style="width:60px;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:7px;padding:.28rem .5rem;font-size:.8rem;outline:none;text-align:right">
     </div>`;
   }).join('');
   document.getElementById('fin-comm-modal').style.display = '';
@@ -15849,6 +15854,7 @@ async function saveCommissions(){
   METHODS.forEach(m=>{
     body[m] = {
       rate: parseFloat(document.getElementById(`fc-rate-${m}`).value||'0') / 100,
+      fixed: parseFloat(document.getElementById(`fc-fixed-${m}`).value||'0'),
       iva_included: document.getElementById(`fc-iva-${m}`).checked,
     };
   });

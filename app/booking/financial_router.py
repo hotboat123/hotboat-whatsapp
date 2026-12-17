@@ -39,14 +39,22 @@ CONFIRMED_STATUSES = ('confirmed', 'paid', 'aprobado')
 # ── Default commission config ─────────────────────────────────────────────────
 
 DEFAULT_COMMISSIONS = {
-    "transbank_credito": {"rate": 0.028, "iva_included": True},
-    "transbank_debito":  {"rate": 0.012, "iva_included": False},
-    "transbank":         {"rate": 0.028, "iva_included": True},
-    "mercadopago":       {"rate": 0.035, "iva_included": False},
-    "transferencia":     {"rate": 0.0,   "iva_included": False},
-    "efectivo":          {"rate": 0.0,   "iva_included": False},
-    "tuu":               {"rate": 0.0,   "iva_included": False},
-    "otro":              {"rate": 0.0,   "iva_included": False},
+    "transbank_credito": {"rate": 0.028,   "fixed": 0, "iva_included": True},
+    "transbank_debito":  {"rate": 0.012,   "fixed": 0, "iva_included": False},
+    "transbank":         {"rate": 0.028,   "fixed": 0, "iva_included": True},
+    "mercadopago":       {"rate": 0.035,   "fixed": 0, "iva_included": False},
+    "transferencia":     {"rate": 0.0,     "fixed": 0, "iva_included": False},
+    "efectivo":          {"rate": 0.0,     "fixed": 0, "iva_included": False},
+    # Tuu (Haulmer) charges 0.59% + $65 per transacción, y luego 19% IVA sobre
+    # esa comisión — a diferencia de transbank/mercadopago, acá el IVA se suma
+    # encima del fee en vez de ir "incluido" en una tasa más alta, así que no
+    # encaja con la bandera iva_included existente (esa resta IVA del monto
+    # bruto, no lo suma a la comisión). Por eso "rate"/"fixed" ya vienen con
+    # el 19% pre-aplicado (0.59%*1.19, $65*1.19) e iva_included queda en False.
+    # Verificado 2026-12-16 contra una transacción real en espacio.haulmer.com:
+    # $115.379 bruto, Comisión + IVA $888, Monto Abono $114.491.
+    "tuu":               {"rate": 0.00702, "fixed": 77, "iva_included": False},
+    "otro":              {"rate": 0.0,     "fixed": 0, "iva_included": False},
 }
 
 IVA_RATE = 0.19
@@ -64,9 +72,9 @@ def _get_commissions() -> Dict[str, Dict]:
 
 def _net_amount(amount: float, method: str, commissions: Dict) -> float:
     """Return net amount after IVA deduction and commission for a payment method."""
-    cfg = commissions.get(method, {"rate": 0.0, "iva_included": False})
-    base = amount / (1 + IVA_RATE) if cfg["iva_included"] else amount
-    return base * (1 - cfg["rate"])
+    cfg = commissions.get(method, {"rate": 0.0, "fixed": 0, "iva_included": False})
+    base = amount / (1 + IVA_RATE) if cfg.get("iva_included") else amount
+    return base * (1 - cfg["rate"]) - cfg.get("fixed", 0)
 
 
 def _fmt_int(v: Any) -> int:
@@ -917,9 +925,9 @@ def _get_propinas_range(d_from: date, d_to: date, commissions: Dict) -> Dict[str
         if not pago_dt or not (d_from <= pago_dt <= d_to):
             continue
         metodo = _normalize_payment_method(metodo or "otro")
-        cfg = commissions.get(metodo, {"rate": 0.0, "iva_included": False})
+        cfg = commissions.get(metodo, {"rate": 0.0, "fixed": 0, "iva_included": False})
         bruto = _fmt_int(monto)
-        comm = _fmt_int(bruto * float(cfg.get("rate", 0.0)))
+        comm = _fmt_int(bruto * float(cfg.get("rate", 0.0)) + float(cfg.get("fixed", 0)))
         neto_pre_iva = bruto - comm
         # IVA se descuenta del neto equipo (no del bruto), y solo para métodos cuya
         # comisión ya incluye IVA (hoy: transbank_credito) — misma bandera que usa
