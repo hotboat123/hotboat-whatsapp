@@ -111,6 +111,39 @@ def _normalize_extras_to_dict(extras_json) -> dict:
     return {}
 
 
+def write_tabla_extra(cur, apt_id: int, tabla_type: str, elige_1, elige_2, elige_3) -> None:
+    """Writes/overwrites a reservation's tabla__<type> extras_json entry to
+    match exactly the elige_1/2/3 a caller is using right now — called by
+    stock_router.py right after it reads tabla_selections to consume stock
+    for a tabla, so the reservation summary always shows the ingredients
+    that were actually prepared/served, even if the client later resubmits
+    a different (never-consumed) pick via /tabla/{ref} and that overwrites
+    tabla_selections out from under it. Runs on the caller's own cursor so
+    it commits atomically with the stock movements."""
+    from app.booking.tabla_router import TABLA_CATALOG, _get_tabla_price
+
+    cat = TABLA_CATALOG.get(tabla_type, {})
+    tabla_key = f"tabla__{tabla_type}"
+    tabla_val = {
+        "qty": 1,
+        "unit_price": _get_tabla_price(),
+        "name": f"{cat.get('emoji', '🍽')} {cat.get('label', tabla_type)}",
+        "tabla_type": tabla_type,
+        "elige_1": elige_1,
+        "elige_2": elige_2 or [],
+        "elige_3": elige_3 or [],
+    }
+    cur.execute(f"SELECT extras_json FROM {TABLE} WHERE id=%s", (apt_id,))
+    row = cur.fetchone()
+    current = _normalize_extras_to_dict(row[0]) if row else {}
+    current = {k: v for k, v in current.items() if not k.startswith('tabla__')}
+    current[tabla_key] = tabla_val
+    cur.execute(
+        f"UPDATE {TABLE} SET extras_json=%s::jsonb WHERE id=%s",
+        (json.dumps(current, ensure_ascii=False), apt_id),
+    )
+
+
 from app.booking.operator_settings import (
     get_vacation_days, add_vacation_day, remove_vacation_day,
     get_setting, set_setting, is_urgency_mode,

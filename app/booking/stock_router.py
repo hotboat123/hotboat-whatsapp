@@ -921,24 +921,35 @@ def auto_consume_past_bookings() -> dict:
                         tabla_ingredients = []
                         if _booking_paid_tabla(extras_json):
                             cur.execute(
-                                "SELECT elige_1, elige_2, elige_3 FROM tabla_selections WHERE booking_ref=%s",
+                                "SELECT tabla_type, elige_1, elige_2, elige_3 FROM tabla_selections WHERE booking_ref=%s",
                                 (ref,)
                             )
                             tabla_row = cur.fetchone()
                             if tabla_row:
-                                elige_1, elige_2, elige_3 = tabla_row
+                                tabla_type, elige_1, elige_2, elige_3 = tabla_row
                                 if elige_1:
                                     tabla_ingredients.append(elige_1)
                                 if elige_2:
                                     try:
-                                        tabla_ingredients.extend(_json.loads(elige_2) if isinstance(elige_2, str) else elige_2)
+                                        elige_2 = _json.loads(elige_2) if isinstance(elige_2, str) else elige_2
                                     except Exception:
-                                        pass
+                                        elige_2 = []
+                                    tabla_ingredients.extend(elige_2)
                                 if elige_3:
                                     try:
-                                        tabla_ingredients.extend(_json.loads(elige_3) if isinstance(elige_3, str) else elige_3)
+                                        elige_3 = _json.loads(elige_3) if isinstance(elige_3, str) else elige_3
                                     except Exception:
-                                        pass
+                                        elige_3 = []
+                                    tabla_ingredients.extend(elige_3)
+                                # Snapshot exactly this selection into extras_json —
+                                # it's what's about to be deducted from stock, so the
+                                # reservation summary must show these same ingredients
+                                # even if the client later resubmits a different
+                                # (never-consumed) pick via /tabla/{ref}.
+                                from app.booking.admin_router import write_tabla_extra
+                                write_tabla_extra(cur, row_id, tabla_type, elige_1,
+                                                   elige_2 if isinstance(elige_2, list) else [],
+                                                   elige_3 if isinstance(elige_3, list) else [])
                             else:
                                 # Tabla paid but nobody ever picked ingredients
                                 # (e.g. added via the generic extras search
@@ -1194,18 +1205,26 @@ def reconsume_booking(booking_ref: str, x_admin_key: str = Header("")):
             # 2) Ingredientes de la tabla — solo si realmente fue pagada/incluida
             tabla_ingredients = []
             if _booking_paid_tabla(extras_json):
-                cur.execute("SELECT elige_1, elige_2, elige_3 FROM tabla_selections WHERE booking_ref=%s", (ref,))
+                cur.execute("SELECT tabla_type, elige_1, elige_2, elige_3 FROM tabla_selections WHERE booking_ref=%s", (ref,))
                 tr = cur.fetchone()
                 if tr:
-                    e1, e2, e3 = tr
+                    t_type, e1, e2, e3 = tr
                     if e1:
                         tabla_ingredients.append(e1)
-                    for fld in (e2, e3):
+                    parsed = {}
+                    for name, fld in (("elige_2", e2), ("elige_3", e3)):
+                        val = []
                         if fld:
                             try:
-                                tabla_ingredients.extend(_json.loads(fld) if isinstance(fld, str) else fld)
+                                val = _json.loads(fld) if isinstance(fld, str) else fld
                             except Exception:
-                                pass
+                                val = []
+                        parsed[name] = val if isinstance(val, list) else []
+                        tabla_ingredients.extend(parsed[name])
+                    # Snapshot this selection into extras_json — see write_tabla_extra
+                    # in admin_router.py for why this must match what's deducted.
+                    from app.booking.admin_router import write_tabla_extra
+                    write_tabla_extra(cur, found_id, t_type, e1, parsed["elige_2"], parsed["elige_3"])
 
             # 3) Re-descontar con la lógica completa (tabla + extras BOM)
             mvts, unmatched = _consume_booking_extras(cur, ref, extras_json, tabla_ingredients or None, customer_name, booking_date)

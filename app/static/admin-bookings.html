@@ -8086,12 +8086,32 @@ async function _tciMoveConfirm(itemId){
 // ── Tabla config modal ────────────────────────────────────────────────────────
 let _tablaEditIdx = null; // null = new tabla, number = edit existing item
 
-function openTablaModal(editIdx){
+// TABLA_CATALOG (hardcoded above) is only a fallback — the real source of
+// truth is the DB-backed catalog (editable from the "Tablas" admin page),
+// which can diverge from it (ingredients moved between tiers, renamed,
+// added). Without this, "Agregar/Editar Tabla" silently offered a stale
+// ingredient list that didn't match what the admin had actually configured
+// (e.g. an ingredient moved into a type's catalog wouldn't show up here).
+let _liveTablaCatalog = null;
+async function _ensureLiveTablaCatalog(){
+  if(_liveTablaCatalog) return _liveTablaCatalog;
+  try{
+    const r = await fetch('/api/tabla/catalog');
+    const d = await r.json();
+    _liveTablaCatalog = d.catalog || null;
+  }catch(e){ _liveTablaCatalog = null; }
+  return _liveTablaCatalog;
+}
+
+let _tablaModalCatalog = TABLA_CATALOG;
+async function openTablaModal(editIdx){
   _tablaEditIdx = editIdx ?? null;
   const existing = editIdx != null ? _extrasItems[editIdx] : null;
   const selType = existing?.tabla_type || null;
 
-  const typeHtml = Object.entries(TABLA_CATALOG).map(([k,c])=>`
+  _tablaModalCatalog = (await _ensureLiveTablaCatalog()) || TABLA_CATALOG;
+
+  const typeHtml = Object.entries(_tablaModalCatalog).map(([k,c])=>`
     <label style="display:flex;align-items:center;gap:.5rem;padding:.5rem .6rem;border:1.5px solid ${selType===k?'var(--blue)':'var(--border)'};border-radius:8px;cursor:pointer;transition:border-color .2s" id="ttlbl-${k}">
       <input type="radio" name="tabla-type" value="${k}" ${selType===k?'checked':''} onchange="_tablaTypeChanged()" style="accent-color:var(--blue)">
       <span>${c.emoji} ${c.label}</span>
@@ -8110,7 +8130,7 @@ function _tablaTypeChanged(existing){
     el.style.borderColor = el.id === 'ttlbl-'+type ? 'var(--blue)' : 'var(--border)';
   });
   if(!type){ document.getElementById('tm-ing-section').innerHTML=''; return; }
-  const cat = TABLA_CATALOG[type];
+  const cat = _tablaModalCatalog[type] || TABLA_CATALOG[type];
   const ex = existing?.tabla_type===type ? existing : null;
 
   const mk = (tier, items, pick, key)=>`
@@ -8134,7 +8154,7 @@ function saveTablaConfig(){
   const radio = document.querySelector('input[name="tabla-type"]:checked');
   if(!radio){ showToast('Elige un tipo de tabla'); return; }
   const type = radio.value;
-  const cat = TABLA_CATALOG[type];
+  const cat = _tablaModalCatalog[type] || TABLA_CATALOG[type];
 
   const e1 = document.querySelector('input[name="elige_1"]:checked')?.value;
   if(!e1){ showToast('Elige el ingrediente premium'); return; }
