@@ -627,7 +627,7 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
               <option value="transferencia">🏦 Transferencia</option>
               <option value="mercadopago">💙 MercadoPago</option>
               <option value="transbank">💳 Transbank</option>
-              <option value="cheque">📄 Cheque</option>
+              <option value="tuu">📄 Tuu</option>
             </select>
           </div>
         </div>
@@ -663,7 +663,7 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
         .m-transferencia{background:#1a1e2e;color:#60a5fa}
         .m-mercadopago{background:#1a1e30;color:#818cf8}
         .m-transbank{background:#2e1a1a;color:#f87171}
-        .m-cheque{background:#2e2a1a;color:#fbbf24}
+        .m-tuu{background:#2e2a1a;color:#fbbf24}
         .m-otro{background:#1e1e2e;color:#94a3b8}
       </style>
     </div>
@@ -7160,7 +7160,7 @@ async function loadActivity(){
 
 const METHOD_COLORS = {
   efectivo:'#4ade80', transferencia:'#60a5fa', mercadopago:'#818cf8',
-  transbank:'#f87171', cheque:'#fbbf24', otro:'#94a3b8'
+  transbank:'#f87171', tuu:'#fbbf24', otro:'#94a3b8'
 };
 function methodBadge(m){
   const cls = 'm-'+(m||'otro').toLowerCase().replace(/\s/g,'');
@@ -10214,7 +10214,7 @@ function renderHighSeasonList(){
 }
 
 // ── Payment rows ──────────────────────────────────────────────────────────────
-const METODOS = ['transferencia','mercadopago','transbank','efectivo','cheque','otro'];
+const METODOS = ['transferencia','mercadopago','transbank','efectivo','tuu','otro'];
 // Hour-range options for "¿a qué hora se pagó?" (08-10, 10-12, ... 22-00, 00-02) — a
 // 2-hour range, not an exact time, since that's as precisely as staff can usually say.
 // Los cobros del Point pueden caer de madrugada (paseo de noche), de ahí 22-00 y 00-02.
@@ -14963,7 +14963,7 @@ function _cfMethodLabel(method){
     mercadopago: 'MercadoPago',
     transbank: 'Transbank',
     transferencia: 'Transferencia',
-    cheque: 'Cheque',
+    tuu: 'Tuu',
     otro: 'Otro',
     sin_registro: 'Sin registro de pago',
   };
@@ -15820,11 +15820,11 @@ async function openCommissionsModal(){
   const r = await fetch('/api/admin/financial/commissions');
   _finCommissions = await r.json();
   const METHODS = ['transbank','transbank_credito','transbank_debito','mercadopago',
-                   'transferencia','efectivo','cheque','otro'];
+                   'transferencia','efectivo','tuu','otro'];
   const METHOD_LABELS = {
     transbank:'Transbank (general)', transbank_credito:'Transbank Crédito',
     transbank_debito:'Transbank Débito', mercadopago:'MercadoPago',
-    transferencia:'Transferencia', efectivo:'Efectivo', cheque:'Cheque', otro:'Otro'
+    transferencia:'Transferencia', efectivo:'Efectivo', tuu:'Tuu', otro:'Otro'
   };
   const el = document.getElementById('fin-comm-rows');
   el.innerHTML = METHODS.map(m=>{
@@ -15844,7 +15844,7 @@ async function openCommissionsModal(){
 
 async function saveCommissions(){
   const METHODS = ['transbank','transbank_credito','transbank_debito','mercadopago',
-                   'transferencia','efectivo','cheque','otro'];
+                   'transferencia','efectivo','tuu','otro'];
   const body = {};
   METHODS.forEach(m=>{
     body[m] = {

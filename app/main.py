@@ -513,6 +513,32 @@ async def _run_yesterday_weekly_scheduler():
         await asyncio.sleep(60)
 
 
+async def _run_pending_video_reminder_scheduler():
+    """Every night at 22:00 Santiago: email the admin every booking whose
+    video_estado is still blank ("pendiente de marcar"), however old —
+    repeats every night until each one is marked resolved."""
+    from zoneinfo import ZoneInfo
+    from datetime import datetime, timedelta
+    CHILE_TZ = ZoneInfo("America/Santiago")
+    SEND_HOUR = 22  # 22:00 Santiago
+
+    while True:
+        now = datetime.now(CHILE_TZ)
+        target = now.replace(hour=SEND_HOUR, minute=0, second=0, microsecond=0)
+        if now >= target:
+            target += timedelta(days=1)
+        wait_secs = (target - now).total_seconds()
+        logger.info("🎥 Pending video reminder scheduled in %.0f min (at %s Santiago)", wait_secs / 60, target.strftime("%H:%M %d/%m"))
+        await asyncio.sleep(wait_secs)
+        try:
+            from app.booking.post_visit_check_email import run_pending_video_daily_sweep
+            result = await asyncio.to_thread(run_pending_video_daily_sweep)
+            logger.info("🎥 Pending video reminder sweep: %s", result)
+        except Exception as _e:
+            logger.error("Pending video reminder scheduler error: %s", _e)
+        await asyncio.sleep(60)
+
+
 async def _run_transportista_reminder_scheduler():
     """Every evening at 18:00 Santiago: check tomorrow's bookings for a
     transport/traslado extra with nobody assigned to drive it yet, and email
@@ -1078,6 +1104,7 @@ async def lifespan(app: FastAPI):
             asyncio.create_task(_run_gift_card_abandoned_sweep_scheduler()),
             asyncio.create_task(_run_yesterday_weekly_scheduler()),
             asyncio.create_task(_run_transportista_reminder_scheduler()),
+            asyncio.create_task(_run_pending_video_reminder_scheduler()),
             asyncio.create_task(_run_stock_consume_scheduler()),
             asyncio.create_task(_run_visitor_session_closer_scheduler()),
             asyncio.create_task(run_followup_nudge_scheduler()),
@@ -1100,6 +1127,7 @@ async def lifespan(app: FastAPI):
         logger.info("🎁 Gift card abandoned-cart scheduler iniciado (cada 2 min, 5 min sin pagar)")
         logger.info("📬 Yesterday/weekly notif scheduler iniciado (09:00 Santiago, lunes también semanal)")
         logger.info("🚐 Transportista reminder scheduler iniciado (18:00 Santiago, reservas de mañana sin asignar)")
+        logger.info("🎥 Pending video reminder scheduler iniciado (22:00 Santiago, todos los días hasta marcar)")
         logger.info("💬 Follow-up nudge scheduler iniciado (cada 15s, envía a los 2 min sin respuesta)")
         logger.info(f"⚠️ Unanswered-alert scheduler iniciado (cada 30s, alerta al operador a los {UNANSWERED_ALERT_MINUTES} min sin respuesta)")
         logger.info("🦜 CSAT survey scheduler iniciado (cada 60s, envía a las 23h50m sin mensajes)")

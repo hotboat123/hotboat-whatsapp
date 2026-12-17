@@ -261,6 +261,101 @@ def run_post_visit_check_sweep() -> dict:
     return result
 
 
+def get_bookings_with_pending_video(lookback_days: int = 7) -> list:
+    """Bookings from the last `lookback_days` days (today inclusive, Chile
+    time) whose video_estado is still blank/NULL — i.e. "pendiente de
+    marcar" in the reservation summary. Used by the 22:00 daily sweep
+    below, which keeps nagging every night until each one is marked
+    'no_necesario'/'enviado'/'enviado_editado', unlike the one-shot
+    ~3h/~5h post-visit checks above. Bounded to a recent window so a
+    years-old booking from before this field existed never shows up —
+    see the 630-row backlog this would otherwise surface, flagged when
+    this sweep was first built."""
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+    from app.db.connection import get_connection
+
+    today = datetime.now(ZoneInfo("America/Santiago")).date()
+    since = today - timedelta(days=lookback_days - 1)
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT id, source, source_id, nombre_cliente AS customer_name, fecha, hora
+                FROM all_appointments
+                WHERE fecha BETWEEN %s AND %s
+                  AND status NOT IN ('cancelled', 'cancelada')
+                  AND (video_estado IS NULL OR TRIM(video_estado) = '')
+                ORDER BY fecha DESC, hora DESC NULLS LAST
+            """, (since, today))
+            cols = [d[0] for d in cur.description]
+            rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+    # all_appointments has no booking_ref column — it's derived the same way
+    # admin_router.py's get_reserva() does: hotboat_web bookings use their
+    # source_id (HB-xxxx) directly, everything else gets a stable AA-{id}.
+    for r in rows:
+        if r.get("source") == "hotboat_web" and r.get("source_id"):
+            r["booking_ref"] = r["source_id"]
+        else:
+            r["booking_ref"] = f"AA-{r['id']}"
+    return rows
+
+
+def send_pending_video_daily_notification(bookings: list) -> None:
+    rows_html = "".join(f"""
+        <tr>
+          <td style="padding:8px 6px;border-bottom:1px solid #eee">{b.get('customer_name') or '-'}</td>
+          <td style="padding:8px 6px;border-bottom:1px solid #eee">{_fmt_date(b.get('fecha'))}</td>
+          <td style="padding:8px 6px;border-bottom:1px solid #eee">{str(b.get('hora') or '')[:5]}</td>
+          <td style="padding:8px 6px;border-bottom:1px solid #eee">{b.get('booking_ref') or '-'}</td>
+        </tr>""" for b in bookings)
+
+    subject = f"🎥 {len(bookings)} video(s) pendiente(s) de enviar"
+    html = f"""
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="UTF-8">
+<style>
+  body{{font-family:Arial,sans-serif;background:#f4f4f4;margin:0;padding:20px}}
+  .card{{background:#fff;border-radius:12px;max-width:600px;margin:auto;padding:28px;box-shadow:0 2px 8px rgba(0,0,0,.1)}}
+  h2{{color:#1a1a2e;margin:0 0 6px}}
+  table{{width:100%;border-collapse:collapse;margin-top:12px}}
+  th{{text-align:left;color:#999;font-size:11px;text-transform:uppercase;letter-spacing:.5px;padding:0 6px 8px}}
+</style>
+</head>
+<body>
+<div class="card">
+  <h2>🎥 Videos pendientes de enviar</h2>
+  <div style="color:#666;font-size:14px">Estas reservas todavía están marcadas como "pendiente de marcar" en ¿Se envió el video?:</div>
+  <table>
+    <thead><tr><th>Cliente</th><th>Fecha</th><th>Hora</th><th>Ref</th></tr></thead>
+    <tbody>{rows_html}</tbody>
+  </table>
+  <p style="color:#888;font-size:12px;margin-top:18px">HotBoat Chile · aviso automático diario 22:00 — se repite cada noche hasta que cada reserva quede marcada</p>
+</div>
+</body>
+</html>
+"""
+    _send(ADMIN_NOTIFICATION_EMAIL, subject, html)
+
+
+def run_pending_video_daily_sweep() -> dict:
+    """Runs once daily at 22:00 Santiago — see
+    _run_pending_video_reminder_scheduler() in main.py. Sends one
+    consolidated email listing every booking still missing video_estado,
+    however old, so none go unnoticed."""
+    result = {"checked": 0, "sent": 0}
+    try:
+        bookings = get_bookings_with_pending_video()
+        result["checked"] = len(bookings)
+        if bookings:
+            send_pending_video_daily_notification(bookings)
+            result["sent"] = 1
+    except Exception as e:
+        logger.error("run_pending_video_daily_sweep: %s", e)
+        result["error"] = str(e)
+    return result
+
+
 def run_post_visit_check_reminder_sweep() -> dict:
     """Check for bookings that got the first post-visit check email and
     started ~5h ago (3h after a 2h experience ends) — resend only if the

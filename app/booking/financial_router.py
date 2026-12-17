@@ -45,7 +45,7 @@ DEFAULT_COMMISSIONS = {
     "mercadopago":       {"rate": 0.035, "iva_included": False},
     "transferencia":     {"rate": 0.0,   "iva_included": False},
     "efectivo":          {"rate": 0.0,   "iva_included": False},
-    "cheque":            {"rate": 0.0,   "iva_included": False},
+    "tuu":               {"rate": 0.0,   "iva_included": False},
     "otro":              {"rate": 0.0,   "iva_included": False},
 }
 
@@ -1278,7 +1278,7 @@ async def get_inflows_by_method(
         "mercadopago",
         "transbank",
         "transferencia",
-        "cheque",
+        "tuu",
         "otro",
         "sin_registro",
     ]
