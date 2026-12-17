@@ -557,24 +557,28 @@ async def submit_tabla(booking_ref: str, payload: TablaPayload):
                     "elige_2": payload.elige_2,
                     "elige_3": payload.elige_3,
                 }
-                # Remove any existing tabla__ key, then merge new one
+                # extras_json on a hotboat_web booking an admin has never opened
+                # yet is still the RAW {"extras": [...], "price_per_person": N}
+                # shape the booking flow writes (see _normalize_extras_to_dict
+                # in admin_router.py) — merging {tabla_key: tabla_val} into it
+                # with raw jsonb_each/jsonb_object_agg used to add it as a
+                # stray sibling key next to "extras"/"price_per_person"
+                # instead of a real item, invisible to admin-bookings.html's
+                # extras editor (which only reads inside "extras"), so it got
+                # silently dropped the next time an admin saved anything else
+                # on that reservation. Normalizing first — same flattening the
+                # admin save path already does — keeps extras_json a single
+                # clean {key:{...}} dict from here on.
+                from app.booking.admin_router import _normalize_extras_to_dict
+
+                cur.execute(f"SELECT extras_json FROM all_appointments WHERE id=%s", (apt_id,))
+                _row = cur.fetchone()
+                current_extras = _normalize_extras_to_dict(_row[0]) if _row else {}
+                current_extras = {k: v for k, v in current_extras.items() if not k.startswith('tabla__')}
+                current_extras[tabla_key] = tabla_val
                 cur.execute(
-                    """
-                    UPDATE all_appointments
-                    SET extras_json = (
-                        COALESCE(
-                          (SELECT jsonb_object_agg(k, v)
-                           FROM jsonb_each(COALESCE(extras_json, '{}')) t(k, v)
-                           WHERE k NOT LIKE 'tabla\\_%%'),
-                          '{}'::jsonb
-                        ) || %s::jsonb
-                    )
-                    WHERE id = %s
-                    """,
-                    (
-                        _json.dumps({tabla_key: tabla_val}, ensure_ascii=False),
-                        apt_id,
-                    ),
+                    "UPDATE all_appointments SET extras_json = %s::jsonb WHERE id = %s",
+                    (_json.dumps(current_extras, ensure_ascii=False), apt_id),
                 )
         conn.commit()
 
