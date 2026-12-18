@@ -525,7 +525,7 @@ def get_bookings_missing_tabla_selection(fecha) -> List[dict]:
                        aa.telefono, aa.fecha, aa.hora, aa.extras_json
                 FROM all_appointments aa
                 WHERE aa.fecha = %s
-                  AND aa.status NOT IN ('cancelled', 'cancelada')
+                  AND aa.status = 'confirmed'
             """, (fecha,))
             cols = [d[0] for d in cur.description]
             rows = [dict(zip(cols, r)) for r in cur.fetchall()]

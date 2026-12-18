@@ -71,7 +71,7 @@ def get_bookings_needing_transportista(fecha: date) -> List[Dict[str, Any]]:
                        COALESCE(transportista, '') AS transportista
                 FROM all_appointments
                 WHERE fecha = %s
-                  AND status NOT IN ('cancelled', 'cancelada')
+                  AND status = 'confirmed'
             """, (fecha,))
             cols = [d[0] for d in cur.description]
             rows = [dict(zip(cols, r)) for r in cur.fetchall()]

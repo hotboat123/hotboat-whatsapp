@@ -127,7 +127,7 @@ def _build_yesterday_section(yesterday: date) -> Optional[str]:
                     SELECT nombre_cliente, hora, num_personas, ingreso_total,
                            ciudad_origen, como_supieron
                     FROM all_appointments
-                    WHERE fecha = %s AND status NOT IN ('cancelled','rejected')
+                    WHERE fecha = %s AND status = 'confirmed'
                     ORDER BY hora ASC NULLS LAST
                 """, (yesterday.isoformat(),))
                 rows = cur.fetchall()
@@ -164,7 +164,7 @@ def _build_weekly_section(today: date) -> Optional[str]:
                 cur.execute("""
                     SELECT COUNT(*), COALESCE(SUM(NULLIF(num_personas,'')::integer),0), COALESCE(SUM(ingreso_total),0)
                     FROM all_appointments
-                    WHERE fecha BETWEEN %s AND %s AND status NOT IN ('cancelled','rejected')
+                    WHERE fecha BETWEEN %s AND %s AND status = 'confirmed'
                 """, (week_start, week_end))
                 n, pax, rev = cur.fetchone()
         body = f'<p style="margin:0;color:#94a3b8;font-size:13px">{n} reserva(s) · {pax} personas · {_fmt_clp(rev)} en la semana</p>'
