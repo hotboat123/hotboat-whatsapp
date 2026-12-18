@@ -408,14 +408,14 @@ def generate_report(cur, report_date: Optional[date] = None) -> Dict[str, str]:
 
     subject = f"📊 Reporte Meta Ads — {fmt_date_long(report_date)}"
 
-    html = f"""<div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:700px;margin:0 auto;color:#1a1a1a;">
+    html = f"""<div style="font-family:-apple-system,Segoe UI,Arial,sans-serif;max-width:700px;margin:0 auto;color:#1a1a1a;background:#ffffff;border-radius:10px;overflow:hidden;">
   <div style="background:#0b0b0b;color:#fff;padding:20px 24px;border-radius:10px 10px 0 0;">
     <div style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#a3a3a3;">Reporte diario · Hotboat</div>
     <div style="font-size:20px;font-weight:700;margin-top:4px;">{fmt_date_long(report_date)}</div>
     <div style="font-size:12px;color:#a3a3a3;margin-top:2px;">El día de ayer se compara contra el promedio ponderado de los últimos 7 días</div>
   </div>
 
-  <div style="border:1px solid #e5e5e5;border-top:none;border-radius:0 0 10px 10px;padding:24px;overflow-x:auto;">
+  <div style="background:#ffffff;border:1px solid #e5e5e5;border-top:none;border-radius:0 0 10px 10px;padding:24px;overflow-x:auto;">
 
     <h2 style="font-size:15px;margin:0 0 4px;color:#0b0b0b;">🌐 Transbank (web) — CPC por conjunto de anuncios</h2>
     {tb_section['table']}
