@@ -10,7 +10,7 @@ digest shrinks instead of padding itself with empty tables. One section
 failing (DB hiccup, missing Meta Ads data, etc.) is swallowed and logged
 so it never takes the rest of the digest down with it."""
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional
 from zoneinfo import ZoneInfo
 
@@ -308,7 +308,10 @@ def send_morning_digest_email() -> dict:
     from app.email.send_email import send_email
 
     settings = get_settings()
-    today = date.today()
+    # Chile-aware — date.today() usa el reloj del servidor (UTC en Railway),
+    # que a las horas en que corre este scheduler ya puede estar en el día
+    # siguiente al de Chile (ver el mismo bug en send_evening_digest_email).
+    today = datetime.now(CHILE_TZ).date()
     yesterday = today - timedelta(days=1)
 
     builders = [
@@ -345,7 +348,13 @@ def send_evening_digest_email() -> dict:
     from app.email.send_email import send_email
 
     settings = get_settings()
-    today = date.today()
+    # Chile-aware — este scheduler corre a las 21:00 Chile, que ya es
+    # 00:00 UTC del día siguiente: date.today() (reloj del servidor, UTC en
+    # Railway) devolvía el día de mañana de Chile como si fuera "hoy", así
+    # que transportista/tabla/whatsapp miraban un día más adelante de lo
+    # debido y casi siempre salían vacíos (video pendiente no se vio
+    # afectado porque ya calculaba su propia fecha Chile-aware aparte).
+    today = datetime.now(CHILE_TZ).date()
     tomorrow = today + timedelta(days=1)
 
     sections = [s for s in [
