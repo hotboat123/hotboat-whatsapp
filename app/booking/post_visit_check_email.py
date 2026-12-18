@@ -283,7 +283,7 @@ def get_bookings_with_pending_video(lookback_days: int = 7) -> list:
                 SELECT id, source, source_id, nombre_cliente AS customer_name, fecha, hora
                 FROM all_appointments
                 WHERE fecha BETWEEN %s AND %s
-                  AND status NOT IN ('cancelled', 'cancelada')
+                  AND status = 'confirmed'
                   AND (video_estado IS NULL OR TRIM(video_estado) = '')
                 ORDER BY fecha DESC, hora DESC NULLS LAST
             """, (since, today))
