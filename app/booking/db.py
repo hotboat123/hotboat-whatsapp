@@ -694,7 +694,7 @@ def get_bookings_for_post_visit_check(window_minutes: int = 20, target_minutes_a
                 WHERE (fecha + COALESCE(hora, '12:00:00'::time)) AT TIME ZONE 'America/Santiago'
                       BETWEEN (NOW() - INTERVAL '{target_minutes_ahead + half} minutes')
                           AND (NOW() - INTERVAL '{target_minutes_ahead - half} minutes')
-                  AND status NOT IN ('cancelled', 'cancelada', 'solicitud')
+                  AND status = 'confirmed'
                   AND post_visit_check_notif_sent_at IS NULL
             """)
             cols = ["id", "booking_ref", "customer_name", "customer_phone", "customer_email",
@@ -751,7 +751,7 @@ def get_bookings_for_post_visit_check_reminder(window_minutes: int = 20, target_
                 WHERE (fecha + COALESCE(hora, '12:00:00'::time)) AT TIME ZONE 'America/Santiago'
                       BETWEEN (NOW() - INTERVAL '{target_minutes_ahead + half} minutes')
                           AND (NOW() - INTERVAL '{target_minutes_ahead - half} minutes')
-                  AND status NOT IN ('cancelled', 'cancelada', 'solicitud')
+                  AND status = 'confirmed'
                   AND post_visit_check_notif_sent_at IS NOT NULL
                   AND post_visit_check_reminder_sent_at IS NULL
             """)
