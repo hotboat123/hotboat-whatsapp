@@ -5835,14 +5835,14 @@ async function toggleRemMovimientos(tr, idx){
   const cat1 = tr.dataset.cat1, cat2 = tr.dataset.cat2;
   try {
     const d = await api(`/api/admin/remuneraciones/costos-marcados-movimientos?date_from=${_remCostosRange.dFrom}&date_to=${_remCostosRange.dTo}&categoria_1=${encodeURIComponent(cat1)}&categoria_2=${encodeURIComponent(cat2)}`);
-    renderRemMovimientosDetail(td, d.movimientos || []);
+    renderRemMovimientosDetail(td, d.movimientos || [], idx);
     td.dataset.loaded = '1';
   } catch(e){
     td.innerHTML = `<div style="padding:.5rem .8rem;color:#ef4444;font-size:.78rem">❌ ${e.message}</div>`;
   }
 }
 
-function renderRemMovimientosDetail(td, movs){
+function renderRemMovimientosDetail(td, movs, catIdx){
   if(!movs.length){
     td.innerHTML = '<div style="padding:.5rem .8rem;color:var(--muted);font-size:.78rem">Sin movimientos en este período.</div>';
     return;
@@ -5860,9 +5860,9 @@ function renderRemMovimientosDetail(td, movs){
         <th style="padding:.3rem .5rem">Boleta</th>
       </tr></thead>
       <tbody>
-        ${movs.map(m => `
-          <tr style="border-top:1px solid var(--border)">
-            <td style="padding:.3rem .5rem .3rem 1.5rem">${m.fecha}</td>
+        ${movs.map((m, mIdx) => `
+          <tr id="rem-item-row-${catIdx}-${mIdx}" style="border-top:1px solid var(--border);cursor:pointer" onclick="toggleRemItemDetail(${catIdx}, ${mIdx}, '${m.fecha}', ${m.monto_cargos})" title="Ver el desglose de esta compra">
+            <td style="padding:.3rem .5rem .3rem 1.5rem">▶ ${m.fecha}</td>
             <td style="padding:.3rem .5rem">${escHtml(m.descripcion || '')}</td>
             <td style="padding:.3rem .5rem;color:var(--muted)">${escHtml(m.observaciones || '')}</td>
             <td style="padding:.3rem .5rem">${escHtml(m.categoria_1 || '')}</td>
@@ -5873,16 +5873,102 @@ function renderRemMovimientosDetail(td, movs){
                 : fmtMoney(m.monto)
             }</td>
             <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(m.monto_facturado)}</td>
-            <td style="padding:.3rem .5rem">
+            <td style="padding:.3rem .5rem" onclick="event.stopPropagation()">
               <button onclick="openBoletaModal('${m.fecha}', ${m.monto_cargos})"
                 title="${m.tiene_boleta ? 'Boleta encontrada' : 'Sin boleta vinculada — clic para crear una'}"
                 style="background:none;border:1px solid ${m.tiene_boleta ? '#22c55e' : '#ef4444'};color:${m.tiene_boleta ? '#22c55e' : '#ef4444'};border-radius:6px;padding:.2rem .5rem;font-size:.72rem;cursor:pointer;white-space:nowrap">
                 🧾 Boleta
               </button>
             </td>
+          </tr>
+          <tr id="rem-item-detail-${catIdx}-${mIdx}" style="display:none">
+            <td colspan="8" style="padding:0"></td>
           </tr>`).join('')}
       </tbody>
     </table>`;
+}
+
+// ── Expandir fila de movimiento -> desglose de la compra (gastos_items) ────
+// Mismo emparejamiento fecha+monto que ya usa el botón "🧾 Boleta"
+// (GET /api/admin/remuneraciones/boleta-por-movimiento), pero mostrado
+// en línea con una flechita en vez de abrir un modal.
+async function toggleRemItemDetail(catIdx, mIdx, fecha, montoCargos){
+  const row = document.getElementById(`rem-item-row-${catIdx}-${mIdx}`);
+  const detailTr = document.getElementById(`rem-item-detail-${catIdx}-${mIdx}`);
+  if(!row || !detailTr) return;
+  const isOpen = detailTr.style.display !== 'none';
+  const arrowTd = row.querySelector('td:first-child');
+  if(isOpen){
+    detailTr.style.display = 'none';
+    if(arrowTd) arrowTd.innerHTML = arrowTd.innerHTML.replace('▼', '▶');
+    return;
+  }
+  detailTr.style.display = 'table-row';
+  if(arrowTd) arrowTd.innerHTML = arrowTd.innerHTML.replace('▶', '▼');
+  const td = detailTr.querySelector('td');
+  if(td.dataset.loaded === '1') return;
+  td.innerHTML = '<div style="padding:.5rem 1.5rem;color:var(--muted);font-size:.78rem">Buscando la compra…</div>';
+  try {
+    const r = await api(`/api/admin/remuneraciones/boleta-por-movimiento?fecha=${encodeURIComponent(fecha)}&monto=${montoCargos}`);
+    td._remGastos = r.gastos || [];
+    renderRemItemsInline(td, td._remGastos, fecha, montoCargos);
+    td.dataset.loaded = '1';
+  } catch(e){
+    td.innerHTML = `<div style="padding:.5rem 1.5rem;color:#ef4444;font-size:.78rem">❌ ${e.message}</div>`;
+  }
+}
+
+function renderRemItemsInline(td, gastos, fecha, montoCargos){
+  if(!gastos.length){
+    td.innerHTML = `
+      <div style="padding:.6rem 1.5rem;color:var(--muted);font-size:.78rem;display:flex;align-items:center;gap:.6rem;flex-wrap:wrap">
+        <span>No hay ninguna boleta en Gastos con esta misma fecha y monto (${fmtMoney(montoCargos)} el ${fecha}).</span>
+        <button onclick="_boletaModalCtx={fecha:'${fecha}',monto:${montoCargos}};createBoletaFromMovimiento()" style="background:var(--gold);border:none;color:#1a1a1a;border-radius:6px;padding:.25rem .6rem;font-size:.74rem;font-weight:700;cursor:pointer">+ Crear boleta</button>
+      </div>`;
+    return;
+  }
+  if(gastos.length > 1){
+    td.innerHTML = `
+      <div style="padding:.6rem 1.5rem .3rem;color:var(--muted);font-size:.78rem">
+        Hay ${gastos.length} boletas con esta misma fecha y monto — elegí cuál ver:
+      </div>
+      <div style="padding:0 1.5rem .6rem">
+        ${gastos.map((g, i) => `
+          <button onclick="renderRemItemsInline(this.closest('td'), [this.closest('td')._remGastos[${i}]], '${fecha}', ${montoCargos})"
+            style="display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.4rem .6rem;font-size:.78rem;cursor:pointer;margin-bottom:.3rem">
+            ${escHtml(g.comercio || g.descripcion || ('Boleta #' + g.id))} — ${fmtMoney(g.monto)}
+          </button>`).join('')}
+      </div>`;
+    return;
+  }
+  const g = gastos[0];
+  const considerado = g.items.reduce((s,it)=> s + (it.incluir_en_remuneraciones !== false ? (it.monto||0) : 0), 0);
+  const excluido = g.monto - considerado;
+  td.innerHTML = `
+    <div style="padding:.6rem 1.5rem;background:rgba(0,0,0,.15)">
+      <div style="font-size:.8rem;margin-bottom:.3rem"><b>🛒 ${escHtml(g.comercio || g.descripcion || ('Boleta #' + g.id))}</b> — ${g.fecha}</div>
+      <div style="display:flex;gap:1rem;font-size:.74rem;color:var(--muted);margin-bottom:.6rem;flex-wrap:wrap">
+        <div>Total boleta: <b style="color:var(--text)">${fmtMoney(g.monto)}</b></div>
+        <div>Considerado: <b style="color:#4ade80">${fmtMoney(considerado)}</b></div>
+        <div>Excluido: <b style="color:${excluido>0?'#ef4444':'var(--muted)'}">${fmtMoney(excluido)}</b></div>
+      </div>
+      <table style="width:100%;border-collapse:collapse;font-size:.76rem">
+        <thead><tr style="text-align:left;color:var(--muted)">
+          <th style="padding:.25rem .4rem">Producto</th>
+          <th style="padding:.25rem .4rem;text-align:right">Monto</th>
+        </tr></thead>
+        <tbody>
+          ${g.items.map(it => `
+            <tr style="border-top:1px solid var(--border);${it.incluir_en_remuneraciones===false?'opacity:.5':''}">
+              <td style="padding:.25rem .4rem">${escHtml(it.descripcion||'')}${it.incluir_en_remuneraciones===false ? ' <span style="color:#ef4444;font-size:.68rem">(excluido)</span>' : ''}</td>
+              <td style="padding:.25rem .4rem;text-align:right">${fmtMoney(it.monto)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>
+      <div style="font-size:.7rem;color:var(--muted);margin-top:.5rem">
+        Para marcar un producto como "no considerado" o ajustar el IVA, usá el botón 🧾 Boleta de esta fila.
+      </div>
+    </div>`;
 }
 
 // ── Boleta detail modal (Remuneraciones → Desglose de costos) ──────────────
