@@ -5861,7 +5861,7 @@ function renderRemMovimientosDetail(td, movs, catIdx){
       </tr></thead>
       <tbody>
         ${movs.map((m, mIdx) => `
-          <tr id="rem-item-row-${catIdx}-${mIdx}" style="border-top:1px solid var(--border);cursor:pointer" onclick="toggleRemItemDetail(${catIdx}, ${mIdx}, '${m.fecha}', ${m.monto_cargos})" title="Ver el desglose de esta compra">
+          <tr id="rem-item-row-${catIdx}-${mIdx}" data-obs="${_remAttrEsc(m.observaciones)}" style="border-top:1px solid var(--border);cursor:pointer" onclick="toggleRemItemDetail(${catIdx}, ${mIdx}, '${m.fecha}', ${m.monto_cargos})" title="Ver el desglose de esta compra">
             <td style="padding:.3rem .5rem .3rem 1.5rem">▶ ${m.fecha}</td>
             <td style="padding:.3rem .5rem">${escHtml(m.descripcion || '')}</td>
             <td style="padding:.3rem .5rem;color:var(--muted)">${escHtml(m.observaciones || '')}</td>
@@ -5874,7 +5874,7 @@ function renderRemMovimientosDetail(td, movs, catIdx){
             }</td>
             <td style="padding:.3rem .5rem;text-align:right">${fmtMoney(m.monto_facturado)}</td>
             <td style="padding:.3rem .5rem" onclick="event.stopPropagation()">
-              <button onclick="openBoletaModal('${m.fecha}', ${m.monto_cargos})"
+              <button onclick="openBoletaModal('${m.fecha}', ${m.monto_cargos}, this.closest('tr').dataset.obs)"
                 title="${m.tiene_boleta ? 'Boleta encontrada' : 'Sin boleta vinculada — clic para crear una'}"
                 style="background:none;border:1px solid ${m.tiene_boleta ? '#22c55e' : '#ef4444'};color:${m.tiene_boleta ? '#22c55e' : '#ef4444'};border-radius:6px;padding:.2rem .5rem;font-size:.72rem;cursor:pointer;white-space:nowrap">
                 🧾 Boleta
@@ -5908,8 +5908,9 @@ async function toggleRemItemDetail(catIdx, mIdx, fecha, montoCargos){
   const td = detailTr.querySelector('td');
   if(td.dataset.loaded === '1') return;
   td.innerHTML = '<div style="padding:.5rem 1.5rem;color:var(--muted);font-size:.78rem">Buscando la compra…</div>';
+  const obs = row.dataset.obs || '';
   try {
-    const r = await api(`/api/admin/remuneraciones/boleta-por-movimiento?fecha=${encodeURIComponent(fecha)}&monto=${montoCargos}`);
+    const r = await api(`/api/admin/remuneraciones/boleta-por-movimiento?fecha=${encodeURIComponent(fecha)}&monto=${montoCargos}&observaciones=${encodeURIComponent(obs)}`);
     td._remGastos = r.gastos || [];
     renderRemItemsInline(td, td._remGastos, fecha, montoCargos);
     td.dataset.loaded = '1';
@@ -6004,14 +6005,14 @@ function closeBoletaModal(){
   if(el) el.style.display = 'none';
 }
 
-async function openBoletaModal(fecha, monto){
+async function openBoletaModal(fecha, monto, observaciones){
   _boletaModalCtx = {fecha, monto};
   const el = _ensureBoletaModalEl();
   const body = el.querySelector('#boleta-modal-body');
   el.style.display = 'flex';
   body.innerHTML = '<div style="padding:.8rem 0;color:var(--muted);font-size:.82rem">Buscando boleta…</div>';
   try {
-    const r = await api(`/api/admin/remuneraciones/boleta-por-movimiento?fecha=${encodeURIComponent(fecha)}&monto=${monto}`);
+    const r = await api(`/api/admin/remuneraciones/boleta-por-movimiento?fecha=${encodeURIComponent(fecha)}&monto=${monto}&observaciones=${encodeURIComponent(observaciones||'')}`);
     renderBoletaModalBody(body, r.gastos || []);
   } catch(e){
     body.innerHTML = `<div style="padding:.8rem 0;color:#ef4444;font-size:.82rem">❌ ${e.message}</div>`;

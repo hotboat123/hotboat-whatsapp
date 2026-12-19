@@ -17,6 +17,7 @@ recalcular ingresos desde cero — ver _compute_resumen().
 import calendar as _cal
 import json
 import logging
+import re
 from collections import defaultdict
 from datetime import date, timedelta
 from typing import Dict, List, Optional
@@ -55,6 +56,29 @@ def _iva_strip_sql(expr: str) -> str:
         f"(CASE WHEN starts_with(LOWER(COALESCE(fm.facturado_o_iva,'')), 'factura') "
         f"THEN ROUND(({expr}) / {1 + IVA_RATE}) ELSE ({expr}) END)"
     )
+
+
+# Tomás ya anota a mano, en la observación del movimiento bancario, el monto
+# total real de la boleta cuando este movimiento es solo la porción de una
+# categoría de una boleta más grande repartida entre varias filas/categorías
+# (ej. "Boleta $199.462 (tabla gastos): Extras" o "...(monto boleta
+# $21.410)..." — el resto quedó categorizado en otra fila). El cruce por
+# fecha+monto contra `gastos` falla en esos casos porque fm.cargos es solo
+# la porción, no el total de la boleta — este patrón lee ese total ya
+# escrito para poder cruzarlo también.
+_BOLETA_OBS_MONTO_RE = re.compile(r'boleta[^$\n]{0,40}\$\s*([\d][\d.,]*)', re.IGNORECASE)
+
+
+def _parse_monto_boleta_from_obs(observaciones: Optional[str]) -> Optional[int]:
+    if not observaciones:
+        return None
+    m = _BOLETA_OBS_MONTO_RE.search(observaciones)
+    if not m:
+        return None
+    try:
+        return int(re.sub(r'[.,]', '', m.group(1)))
+    except ValueError:
+        return None
 
 
 def _check_auth(key: str):
@@ -921,22 +945,40 @@ async def get_costos_marcados_movimientos(
         with conn.cursor() as cur:
             cur.execute(sql, (d_from, d_to, categoria_1, categoria_2))
             rows = cur.fetchall()
-    return {"ok": True, "movimientos": [
-        {
-            "fecha": str(r[0]), "descripcion": r[1], "observaciones": r[2],
-            "categoria_1": r[3], "categoria_2": r[4],
-            "monto": max(int(r[5] or 0) - int(r[6] or 0), 0),
-            "monto_cargos": int(r[5] or 0), "excluido": int(r[6] or 0),
-            "tiene_boleta": bool(r[7]), "monto_facturado": int(r[8] or 0),
-        }
-        for r in rows
-    ]}
+            out = []
+            for r in rows:
+                fecha_r, cargos, observaciones = r[0], int(r[5] or 0), r[2]
+                tiene_boleta = bool(r[7])
+                # El cruce de arriba sólo prueba fm.cargos — si no encontró
+                # nada pero la observación trae el monto total real de la
+                # boleta (ver _parse_monto_boleta_from_obs), se reintenta con
+                # ese monto sólo para corregir el indicador 🧾 verde/rojo;
+                # "excluido"/"monto"/"monto_facturado" quedan intactos (son
+                # los que alimentan la utilidad estimada, y esa boleta sigue
+                # sin un ítem propio marcado excluir-de-remuneraciones aquí).
+                if not tiene_boleta:
+                    monto_obs = _parse_monto_boleta_from_obs(observaciones)
+                    if monto_obs is not None and monto_obs != cargos:
+                        cur.execute(
+                            "SELECT 1 FROM gastos WHERE fecha=%s AND ABS(monto - %s) <= %s LIMIT 1",
+                            (fecha_r, monto_obs, COSTOS_BOLETA_TOLERANCIA_MONTO),
+                        )
+                        tiene_boleta = cur.fetchone() is not None
+                out.append({
+                    "fecha": str(r[0]), "descripcion": r[1], "observaciones": r[2],
+                    "categoria_1": r[3], "categoria_2": r[4],
+                    "monto": max(cargos - int(r[6] or 0), 0),
+                    "monto_cargos": cargos, "excluido": int(r[6] or 0),
+                    "tiene_boleta": tiene_boleta, "monto_facturado": int(r[8] or 0),
+                })
+    return {"ok": True, "movimientos": out}
 
 
 @remuneraciones_router.get("/api/admin/remuneraciones/boleta-por-movimiento")
 async def get_boleta_por_movimiento(
     fecha: str = Query(...),
     monto: int = Query(...),
+    observaciones: str = Query(""),
     x_admin_key: str = Header(""),
 ):
     """Boleta(s) de Gastos que calzan con un movimiento bancario de
@@ -947,6 +989,11 @@ async def get_boleta_por_movimiento(
     reinserta entera en cada sync del Sheet, ver finanzas_movimientos_sync.py,
     así que cualquier id guardado ahí se perdería solo); el emparejamiento
     se recalcula siempre al vuelo.
+    Si `monto` (el cargo bancario de este movimiento) no encuentra nada pero
+    la observación trae el monto total real de la boleta (ver
+    _parse_monto_boleta_from_obs — pasa cuando este movimiento es sólo la
+    porción de una categoría de una boleta repartida entre varias filas),
+    se reintenta con ese monto.
     0 boletas: el frontend ofrece crear una nueva prellenada con esta
     fecha/monto. 2+: se devuelven todas (más cercana primero) para que el
     usuario elija cuál ver."""
@@ -955,15 +1002,25 @@ async def get_boleta_por_movimiento(
         d = date.fromisoformat(fecha)
     except ValueError:
         raise HTTPException(400, "Invalid date format, use YYYY-MM-DD")
+    candidatos = []
+    monto_obs = _parse_monto_boleta_from_obs(observaciones)
+    if monto_obs is not None:
+        candidatos.append(monto_obs)
+    if monto not in candidatos:
+        candidatos.append(monto)
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                "SELECT g.id, g.fecha, g.monto, g.descripcion, g.comercio, g.tipo_documento "
-                "FROM gastos g WHERE g.fecha=%s AND ABS(g.monto - %s) <= %s "
-                "ORDER BY ABS(g.monto - %s), g.id",
-                (d, monto, COSTOS_BOLETA_TOLERANCIA_MONTO, monto),
-            )
-            gastos_rows = cur.fetchall()
+            gastos_rows = []
+            for candidato in candidatos:
+                cur.execute(
+                    "SELECT g.id, g.fecha, g.monto, g.descripcion, g.comercio, g.tipo_documento "
+                    "FROM gastos g WHERE g.fecha=%s AND ABS(g.monto - %s) <= %s "
+                    "ORDER BY ABS(g.monto - %s), g.id",
+                    (d, candidato, COSTOS_BOLETA_TOLERANCIA_MONTO, candidato),
+                )
+                gastos_rows = cur.fetchall()
+                if gastos_rows:
+                    break
             gastos_ids = [r[0] for r in gastos_rows]
             items_by_gasto: Dict[int, list] = defaultdict(list)
             if gastos_ids:
