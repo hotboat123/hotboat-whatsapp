@@ -89,6 +89,20 @@ def _digest_wrapper(title: str, subtitle: str, sections_html: str) -> str:
 
 # ── Morning sections ──────────────────────────────────────────────────────────
 
+def _pagos_summary(pagos) -> str:
+    if not pagos:
+        return "sin pagos registrados"
+    parts = []
+    for p in pagos:
+        if not isinstance(p, dict):
+            continue
+        monto = _fmt_clp(p.get("amount"))
+        metodo = (p.get("method") or "-").strip()
+        estado = (p.get("status") or "-").strip()
+        parts.append(f"{monto} vía {metodo} ({estado})")
+    return "; ".join(parts) if parts else "sin pagos registrados"
+
+
 def _build_today_bookings_section(today: date) -> Optional[str]:
     from app.db.connection import get_connection
     from app.booking.booking_email import _extras_summary_html
@@ -96,7 +110,8 @@ def _build_today_bookings_section(today: date) -> Optional[str]:
         with get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute("""
-                    SELECT nombre_cliente, hora, num_personas, ingreso_total, telefono, extras_json
+                    SELECT nombre_cliente, hora, num_personas, ingreso_total, telefono,
+                           extras_json, observaciones, COALESCE(pagos, '[]'::jsonb) AS pagos
                     FROM all_appointments
                     WHERE fecha = %s AND status = 'confirmed'
                     ORDER BY hora ASC NULLS LAST
@@ -115,6 +130,24 @@ def _build_today_bookings_section(today: date) -> Optional[str]:
                 for r in rows
             ]
             body = summary + _simple_table(["Hora", "Cliente", "Pax", "Total", "Teléfono", "Detalle"], table_rows)
+
+            detail_items = ""
+            for r in rows:
+                nombre, hora, extras_json, obs, pagos = r[0], r[1], r[5], r[6], r[7]
+                extras_html = _extras_summary_html(extras_json)
+                obs_html = f'<div style="margin-top:2px;color:#fbbf24">📝 {obs}</div>' if obs else ""
+                detail_items += f"""
+                <div style="padding:10px 0;border-bottom:1px solid #1e2d45">
+                  <div style="color:#f1f5f9;font-size:13px;font-weight:700">{_fmt_hora(hora)} · {nombre or "-"}</div>
+                  <div style="margin-top:3px;color:#94a3b8;font-size:12px">💳 {_pagos_summary(pagos)}</div>
+                  {f'<div style="margin-top:3px">{extras_html}</div>' if extras_html else ""}
+                  {obs_html}
+                </div>"""
+            body += f"""
+            <div style="margin-top:14px">
+              <p style="margin:0 0 4px;color:#64748b;font-size:11px;text-transform:uppercase;letter-spacing:.04em">Detalle de pagos y extras</p>
+              {detail_items}
+            </div>"""
         return _section("📅", f"Reservas de hoy ({today.strftime('%d/%m')})", body)
     except Exception as e:
         logger.error("daily_digest: today_bookings section failed: %s", e)
@@ -199,7 +232,8 @@ def _build_low_stock_section() -> Optional[str]:
         with get_connection() as conn:
             alerts = _check_low_stock(conn)
         if not alerts:
-            return None
+            body = '<p style="margin:0;color:#94a3b8;font-size:13px">✅ Todo el stock está sobre el mínimo.</p>'
+            return _section("📦", "Stock", body)
         table_rows = [[a["name"], f"{a['current_stock']} {a['unit']}", f"{a['min_stock']} {a['unit']}"] for a in alerts]
         body = _simple_table(["Producto", "Stock actual", "Mínimo"], table_rows)
         return _section("⚠️", f"Stock bajo mínimo ({len(alerts)})", body)
@@ -361,14 +395,16 @@ def send_evening_digest_email() -> dict:
     # debido y casi siempre salían vacíos (video pendiente no se vio
     # afectado porque ya calculaba su propia fecha Chile-aware aparte).
     today = datetime.now(CHILE_TZ).date()
+    yesterday = today - timedelta(days=1)
     tomorrow = today + timedelta(days=1)
 
     sections = [s for s in [
         _build_today_bookings_section(today),
+        _build_whatsapp_digest_section(today),
+        _build_pending_video_section(),
         _build_transportista_section(tomorrow),
         _build_tabla_missing_section(tomorrow),
-        _build_pending_video_section(),
-        _build_whatsapp_digest_section(today),
+        _build_marketing_section(yesterday),
         _build_low_stock_section(),
     ] if s]
 
