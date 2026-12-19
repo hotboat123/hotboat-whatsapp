@@ -91,11 +91,12 @@ def _digest_wrapper(title: str, subtitle: str, sections_html: str) -> str:
 
 def _build_today_bookings_section(today: date) -> Optional[str]:
     from app.db.connection import get_connection
+    from app.booking.booking_email import _extras_summary_html
     try:
         with get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute("""
-                    SELECT nombre_cliente, hora, num_personas, ingreso_total, telefono
+                    SELECT nombre_cliente, hora, num_personas, ingreso_total, telefono, extras_json
                     FROM all_appointments
                     WHERE fecha = %s AND status = 'confirmed'
                     ORDER BY hora ASC NULLS LAST
@@ -108,8 +109,12 @@ def _build_today_bookings_section(today: date) -> Optional[str]:
         if not rows:
             body = summary + '<p style="color:#94a3b8;font-size:13px;margin:0">😴 No hay reservas para hoy.</p>'
         else:
-            table_rows = [[_fmt_hora(r[1]), r[0] or "-", r[2] or "-", _fmt_clp(r[3]), r[4] or "-"] for r in rows]
-            body = summary + _simple_table(["Hora", "Cliente", "Pax", "Total", "Teléfono"], table_rows)
+            table_rows = [
+                [_fmt_hora(r[1]), r[0] or "-", r[2] or "-", _fmt_clp(r[3]), r[4] or "-",
+                 _extras_summary_html(r[5]) or "-"]
+                for r in rows
+            ]
+            body = summary + _simple_table(["Hora", "Cliente", "Pax", "Total", "Teléfono", "Detalle"], table_rows)
         return _section("📅", f"Reservas de hoy ({today.strftime('%d/%m')})", body)
     except Exception as e:
         logger.error("daily_digest: today_bookings section failed: %s", e)
@@ -359,6 +364,7 @@ def send_evening_digest_email() -> dict:
     tomorrow = today + timedelta(days=1)
 
     sections = [s for s in [
+        _build_today_bookings_section(today),
         _build_transportista_section(tomorrow),
         _build_tabla_missing_section(tomorrow),
         _build_pending_video_section(),
