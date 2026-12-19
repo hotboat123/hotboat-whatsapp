@@ -5961,7 +5961,7 @@ function renderRemItemsInline(td, gastos, fecha, montoCargos){
         <tbody>
           ${g.items.map(it => `
             <tr style="border-top:1px solid var(--border);${it.incluir_en_remuneraciones===false?'opacity:.5':''}">
-              <td style="padding:.25rem .4rem">${escHtml(it.descripcion||'')}${it.incluir_en_remuneraciones===false ? ' <span style="color:#ef4444;font-size:.68rem">(excluido)</span>' : ''}</td>
+              <td style="padding:.25rem .4rem">${escHtml(it.descripcion||'')}${it.incluir_en_remuneraciones===false ? ` <span style="color:#ef4444;font-size:.68rem">(excluido${it.categoria_1 ? ': '+escHtml(it.categoria_1)+(it.categoria_2?' / '+escHtml(it.categoria_2):'') : ''})</span>` : ''}</td>
               <td style="padding:.25rem .4rem;text-align:right">${fmtMoney(it.monto)}</td>
             </tr>`).join('')}
         </tbody>
@@ -6063,6 +6063,7 @@ function renderBoletaModalBody(body, gastos){
           <div style="flex:1">
             <div style="font-size:.82rem">${escHtml(it.descripcion||'')}</div>
             <div style="font-size:.76rem;color:var(--muted)">${fmtMoney(it.monto)}</div>
+            ${it.categoria_1 ? `<div style="font-size:.68rem;color:#ef4444">Auto-excluido por categoría: ${escHtml(it.categoria_1)}${it.categoria_2?' / '+escHtml(it.categoria_2):''}</div>` : ''}
           </div>
           <div style="display:flex;flex-direction:column;gap:.25rem;font-size:.72rem;color:var(--muted)">
             <label style="display:flex;align-items:center;gap:.3rem;cursor:pointer">

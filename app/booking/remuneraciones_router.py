@@ -1035,6 +1035,37 @@ async def get_boleta_por_movimiento(
                         "id": r[1], "descripcion": r[2] or "", "monto": r[3] or 0,
                         "incluir_en_remuneraciones": r[4], "iva_incluido": r[5],
                     })
+                # El OCR de gastos_items no sabe de categorías — pero Tomás ya
+                # categoriza cada producto (fecha+monto) en flujo_caja_movimientos
+                # (p.ej. "Sueldo Tom" para consumo personal). Si ese producto
+                # calza con un ítem de la boleta, usamos esa categoría para
+                # corregir el desglose (sólo para marcarlo NO considerado —
+                # nunca al revés, no pisa un incluir_en_remuneraciones ya en
+                # FALSE), igual que el resto del sistema sólo suma categorías
+                # con finanzas_categoria_flags.incluir_en_remuneraciones=TRUE.
+                fechas_by_gasto = {r[0]: r[1] for r in gastos_rows}
+                montos_items = sorted({it["monto"] for items in items_by_gasto.values() for it in items})
+                fechas_items = sorted(set(fechas_by_gasto.values()))
+                if montos_items:
+                    cur.execute(
+                        "SELECT fecha, cargos, categoria_1, categoria_2 FROM flujo_caja_movimientos "
+                        "WHERE fecha = ANY(%s) AND cargos = ANY(%s) "
+                        "AND (categoria_1 != '' OR categoria_2 != '')",
+                        (fechas_items, montos_items),
+                    )
+                    cat_por_fecha_monto = {}
+                    for fm_fecha, fm_cargos, cat1, cat2 in cur.fetchall():
+                        cat_por_fecha_monto.setdefault((fm_fecha, fm_cargos), (cat1, cat2))
+                    if cat_por_fecha_monto:
+                        cur.execute("SELECT categoria_1, categoria_2, incluir_en_remuneraciones FROM finanzas_categoria_flags")
+                        flags = {(c1, c2): incl for c1, c2, incl in cur.fetchall()}
+                        for gid, items in items_by_gasto.items():
+                            fecha_g = fechas_by_gasto.get(gid)
+                            for it in items:
+                                cat = cat_por_fecha_monto.get((fecha_g, it["monto"]))
+                                if cat and flags.get(cat) is False:
+                                    it["incluir_en_remuneraciones"] = False
+                                    it["categoria_1"], it["categoria_2"] = cat
     gastos = [
         {
             "id": r[0], "fecha": str(r[1]), "monto": r[2], "descripcion": r[3] or "",
