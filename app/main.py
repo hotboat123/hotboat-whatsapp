@@ -1,7 +1,7 @@
 """
 FastAPI main application - Updated 2026-03-08
 """
-from fastapi import FastAPI, Request, Response, HTTPException, Query, UploadFile, Form, Header
+from fastapi import FastAPI, Request, Response, HTTPException, Query, UploadFile, Form, Header, Body
 from fastapi.responses import JSONResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
@@ -1327,10 +1327,19 @@ async def get_vapid_public_key():
     return {"publicKey": settings.vapid_public_key or ""}
 
 
-@app.get("/api/push/test")
 @app.post("/api/push/test")
-async def push_test():
-    """Send a test push notification — GET or POST for easy browser testing."""
+async def push_test(
+    title: Optional[str] = Body(None, embed=True),
+    body: Optional[str] = Body(None, embed=True),
+    x_admin_key: str = Header(...),
+):
+    """Send a test push notification. Admin-only — this used to be a GET
+    endpoint with no auth at all, so anything that fetched the URL (a bot,
+    a link preview, a stray request) fired a real notification to every
+    registered phone."""
+    settings = get_settings()
+    if x_admin_key != settings.admin_api_key:
+        raise HTTPException(status_code=403, detail="Forbidden")
     from app.notifications import push_notifier as _pn
     subs = await _pn._get_subscriptions()
     if not subs:
@@ -1338,14 +1347,15 @@ async def push_test():
     errors = []
     sent = 0
     from app.notifications.push_notifier import _send_web_push_sync_verbose
+    payload = {
+        "title": title or "🔔 Notificación de prueba",
+        "body": body or "Si ves esto, ¡funcionan! ✅",
+        "phone": None,
+    }
     for sub in subs:
         try:
             def _try_send(s=sub):
-                return _send_web_push_sync_verbose(
-                    s,
-                    {"title": "🔔 Notificación de prueba", "body": "Si ves esto, ¡funcionan! ✅", "phone": None},
-                    _pn._private_key,
-                )
+                return _send_web_push_sync_verbose(s, payload, _pn._private_key)
             ok = await asyncio.to_thread(_try_send)
             if ok:
                 sent += 1
@@ -2160,11 +2170,6 @@ class PushTokenUnregister(BaseModel):
     token: str
 
 
-class PushTestNotification(BaseModel):
-    title: str
-    body: str
-
-
 @app.post("/api/push/register")
 async def register_push_token(request: PushTokenRegister):
     """Register a device for push notifications"""
@@ -2203,32 +2208,6 @@ async def unregister_push_token(request: PushTokenUnregister):
             
     except Exception as e:
         logger.error(f"Error unregistering push token: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.post("/api/push/test")
-async def send_test_notification(request: PushTestNotification):
-    """Send a test push notification to all registered devices"""
-    try:
-        success = await push_notifier.send_notification(
-            title=request.title,
-            body=request.body,
-            priority="high"
-        )
-        
-        if success:
-            return {
-                "status": "success",
-                "message": "Test notification sent"
-            }
-        else:
-            return {
-                "status": "warning",
-                "message": "No devices registered or notification failed"
-            }
-            
-    except Exception as e:
-        logger.error(f"Error sending test notification: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 

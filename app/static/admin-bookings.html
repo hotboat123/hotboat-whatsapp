@@ -9532,16 +9532,14 @@ async function sendTestPush(){
   box.style.display='block';
   box.innerHTML='<span style="color:var(--muted)">Enviando notificación de prueba...</span>';
   try{
-    const res = await fetch('/api/push/test',{
+    const data = await api('/api/push/test',{
       method:'POST',
-      headers:{'Content-Type':'application/json'},
       body: JSON.stringify({title:'🔔 Prueba HotBoat', body:'Las notificaciones funcionan correctamente ✅'})
     });
-    const data = await res.json();
-    if(data.status==='success'){
-      box.innerHTML='<span style="color:#4ade80">✅ Notificación enviada. Revisa tu celular.</span>';
+    if(data.sent){
+      box.innerHTML=`<span style="color:#4ade80">✅ Notificación enviada a ${data.sent_count}/${data.subscriptions} dispositivo(s). Revisa tu celular.</span>`;
     } else {
-      box.innerHTML=`<span style="color:#f87171">⚠️ ${data.message}. Puede que no haya dispositivos registrados.</span>`;
+      box.innerHTML=`<span style="color:#f87171">⚠️ ${data.error || 'No se pudo enviar'}. Puede que no haya dispositivos registrados.</span>`;
     }
   }catch(e){
     box.innerHTML=`<span style="color:#f87171">Error: ${e.message}</span>`;
