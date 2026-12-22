@@ -554,7 +554,7 @@ def get_bookings_starting_soon(window_minutes: int = 20, target_minutes_ahead: i
                 WHERE (fecha + COALESCE(hora, '12:00:00'::time)) AT TIME ZONE 'America/Santiago'
                       BETWEEN (NOW() + INTERVAL '{target_minutes_ahead - half} minutes')
                           AND (NOW() + INTERVAL '{target_minutes_ahead + half} minutes')
-                  AND status IN ('confirmed','pending_payment')
+                  AND status = 'confirmed'
                   AND pre_booking_notif_sent_at IS NULL
             """)
             cols = ["id", "booking_ref", "customer_name", "customer_phone", "customer_email",
