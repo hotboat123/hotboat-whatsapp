@@ -626,7 +626,9 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
               <option value="efectivo" selected>💵 Efectivo</option>
               <option value="transferencia">🏦 Transferencia</option>
               <option value="mercadopago">💙 MercadoPago</option>
-              <option value="transbank">💳 Transbank</option>
+              <option value="transbank_debito">💳 Transbank Débito</option>
+              <option value="transbank_credito">💳 Transbank Crédito</option>
+              <option value="link_pago">🔗 Link de pago</option>
               <option value="tuu">📄 Tuu</option>
             </select>
           </div>
@@ -7803,7 +7805,7 @@ async function openModal(id){
           <select id="e-propina_metodo_pago"
             style="flex:1;background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.45rem .7rem;font-size:.83rem;outline:none">
             <option value=""${!r.propina_metodo_pago?' selected':''}>— método de pago —</option>
-            ${METODOS.map(m=>`<option value="${m}"${r.propina_metodo_pago===m?' selected':''}>${m}</option>`).join('')}
+            ${METODOS.map(m=>`<option value="${m}"${r.propina_metodo_pago===m?' selected':''}>${METODO_LABELS[m]||m}</option>`).join('')}
           </select>
         </div>
         <div style="margin-top:.6rem">
@@ -10320,7 +10322,11 @@ function renderHighSeasonList(){
 }
 
 // ── Payment rows ──────────────────────────────────────────────────────────────
-const METODOS = ['transferencia','mercadopago','transbank','efectivo','tuu','otro'];
+const METODOS = ['transferencia','mercadopago','transbank_debito','transbank_credito','link_pago','efectivo','tuu','otro'];
+const METODO_LABELS = {
+  transferencia:'Transferencia', mercadopago:'Mercado Pago', transbank_debito:'Transbank Débito',
+  transbank_credito:'Transbank Crédito', link_pago:'Link de pago', efectivo:'Efectivo', tuu:'Tuu', otro:'Otro'
+};
 // Hour-range options for "¿a qué hora se pagó?" (08-10, 10-12, ... 22-00, 00-02) — a
 // 2-hour range, not an exact time, since that's as precisely as staff can usually say.
 // Los cobros del Point pueden caer de madrugada (paseo de noche), de ahí 22-00 y 00-02.
@@ -10384,7 +10390,7 @@ function renderPagos(){
         oninput="_pagos[${i}].amount=+this.value;renderPagosTotal();calcIvaVenta()">
       <select class="p-method" onchange="_pagos[${i}].method=this.value"
         style="background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.45rem .7rem;font-size:.83rem;outline:none;flex:1">
-        ${METODOS.map(m=>`<option value="${m}"${p.method===m?' selected':''}>${m}</option>`).join('')}
+        ${METODOS.map(m=>`<option value="${m}"${p.method===m?' selected':''}>${METODO_LABELS[m]||m}</option>`).join('')}
       </select>
       <input class="pago-fecha-native" type="date" value="${normalizePagoDate(p.date)}" data-pago-idx="${i}" autocomplete="off"
         style="background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.45rem .6rem;font-size:.83rem;outline:none;min-width:9.5rem"
@@ -13024,7 +13030,7 @@ function openGiftCardDetailModal(code){
   document.getElementById('gcd-purchased-date').value = g.purchased_at ? g.purchased_at.slice(0,10) : '';
   document.getElementById('gcd-amount').value = g.amount || '';
   const gcMethodSel = document.getElementById('gcd-payment-method');
-  gcMethodSel.innerHTML = `<option value="">— sin especificar —</option>${METODOS.map(m=>`<option value="${m}"${g.payment_method===m?' selected':''}>${m}</option>`).join('')}`;
+  gcMethodSel.innerHTML = `<option value="">— sin especificar —</option>${METODOS.map(m=>`<option value="${m}"${g.payment_method===m?' selected':''}>${METODO_LABELS[m]||m}</option>`).join('')}`;
 
   document.getElementById('gcd-recipient-name').value = g.recipient_name || '';
   document.getElementById('gcd-dedication').value = g.dedication || '';
