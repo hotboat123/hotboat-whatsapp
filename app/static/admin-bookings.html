@@ -5450,7 +5450,7 @@ function _enterDashboard(pw, loginData){
   document.getElementById('dashboard').style.display='flex';
   document.getElementById('menu-btn').style.display='';
   return _applyUserSession(pw, loginData).then(()=>{
-    loadExtrasCatalog(); loadAlojExpCatalogs(); reloadAll();
+    loadExtrasCatalog(); loadAlojExpCatalogs(); ensureUsdClpRate(); reloadAll();
     const _pendingNotifPhone = sessionStorage.getItem('notif_pending_phone');
     if (_pendingNotifPhone) {
       sessionStorage.removeItem('notif_pending_phone');
@@ -7798,6 +7798,7 @@ async function openModal(id){
         <span style="font-size:.8rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">💸 Pago faltante</span>
         <span id="pago-faltante-val" style="font-weight:700;color:#e74c3c;font-size:1rem"></span>
       </div>
+      <div id="pago-faltante-note" style="display:none;margin-top:.3rem;font-size:.7rem;color:var(--muted)"></div>
       <div style="margin-top:1rem">
         <label style="font-size:.75rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;display:block;margin-bottom:.5rem">
           🙌 Propina <span style="opacity:.6;text-transform:none;letter-spacing:0">(no es ingreso de HotBoat, no entra al P&amp;L)</span>
@@ -10332,6 +10333,21 @@ const METODO_LABELS = {
 };
 const MONEDAS = ['clp','usd'];
 const MONEDA_LABELS = {clp:'CLP', usd:'USD'};
+
+// Tipo de cambio USD/CLP (dólar observado) — solo para estimar saldos cuando
+// hay pagos en USD, no para boletas/IVA. Se carga una vez por sesión.
+let _usdClpRate = null; // {rate, date, live}
+async function ensureUsdClpRate(){
+  if(_usdClpRate) return _usdClpRate;
+  try{ _usdClpRate = await api('/api/admin/usd-clp-rate'); }
+  catch(e){ _usdClpRate = {rate:950, date:null, live:false}; }
+  return _usdClpRate;
+}
+function usdClpRateNote(){
+  if(!_usdClpRate || !_usdClpRate.rate) return '';
+  const base = `* Convertido con dólar a ${fmtMoney(_usdClpRate.rate)}${_usdClpRate.date?` (${_usdClpRate.date})`:''}`;
+  return _usdClpRate.live ? base+'.' : base+' — valor de referencia, no se pudo confirmar el tipo de cambio del día.';
+}
 // Hour-range options for "¿a qué hora se pagó?" (08-10, 10-12, ... 22-00, 00-02) — a
 // 2-hour range, not an exact time, since that's as precisely as staff can usually say.
 // Los cobros del Point pueden caer de madrugada (paseo de noche), de ahí 22-00 y 00-02.
@@ -10439,16 +10455,32 @@ function renderPagosTotal(){
 function syncPagoFaltante(){
   const wrap = document.getElementById('pago-faltante-wrap');
   const valEl = document.getElementById('pago-faltante-val');
+  const noteEl = document.getElementById('pago-faltante-note');
   if(!wrap||!valEl) return;
   const total = +(document.getElementById('e-ingreso_total')?.value||0);
-  // Solo se compara contra pagos en CLP: no hay tipo de cambio para convertir USD.
-  const paid  = _pagos.reduce((s,p)=>s+((p.currency||'clp')==='clp'?(+p.amount||0):0),0);
-  const falt  = total - paid;
+  const paidClp = _pagos.reduce((s,p)=>s+((p.currency||'clp')==='clp'?(+p.amount||0):0),0);
+  const usdPaid = _pagos.reduce((s,p)=>s+((p.currency||'clp')==='usd'?(+p.amount||0):0),0);
+  let paid = paidClp, usedRate = false;
+  if(usdPaid > 0){
+    if(_usdClpRate && _usdClpRate.rate){
+      paid += usdPaid * _usdClpRate.rate;
+      usedRate = true;
+    } else {
+      // Tipo de cambio aún no cargado: re-calcula apenas llegue.
+      ensureUsdClpRate().then(syncPagoFaltante);
+    }
+  }
+  const falt = total - paid;
   if(falt > 0){
     wrap.style.display = 'flex';
     valEl.textContent  = fmtMoney(falt);
+    if(noteEl){
+      noteEl.style.display = usedRate ? 'block' : 'none';
+      noteEl.textContent = usedRate ? usdClpRateNote() : '';
+    }
   } else {
     wrap.style.display = 'none';
+    if(noteEl) noteEl.style.display = 'none';
   }
 }
 
@@ -12496,10 +12528,11 @@ async function deleteExtrasBooking(id){
 }
 
 // ── Generador de recibo/boleta ────────────────────────────────────────────────
-function generarRecibo(){
+async function generarRecibo(){
   const r = _currentReservaData;
   if(!r){ showToast('No hay reserva cargada'); return; }
   syncPagosDatesFromPickers();
+  if(_pagos.some(p=>p.currency==='usd')) await ensureUsdClpRate();
 
   const $ = v => v||'';
   const money = n => n!=null&&n!=='' ? '$'+Math.round(+n).toLocaleString('es-CL') : '—';
@@ -12555,9 +12588,15 @@ function generarRecibo(){
   const totalExtras  = extrasRows.reduce((s,e)=>s+(+e.total||0),0);
   const totalDesc    = descRows.reduce((s,d)=>s+(+d.amount||0),0) + (couponDiscount?.amount||0);
   const totalFinal   = precioBase + totalExtras + flexAmount - totalDesc;
-  // Solo se compara contra pagos en CLP: no hay tipo de cambio para convertir USD.
-  const totalPagado  = _pagos.reduce((s,p)=>s+((p.currency||'clp')==='clp'?(+p.amount||0):0),0);
+  const pagadoClp  = _pagos.reduce((s,p)=>s+((p.currency||'clp')==='clp'?(+p.amount||0):0),0);
+  const pagadoUsd  = _pagos.reduce((s,p)=>s+((p.currency||'clp')==='usd'?(+p.amount||0):0),0);
+  // El saldo en USD se convierte con el dólar observado solo para este
+  // cálculo operativo (no afecta boleta/IVA, que ya quedaron fijados en CLP).
+  const usedFxRate = pagadoUsd > 0 && _usdClpRate && _usdClpRate.rate;
+  const totalPagado = pagadoClp + (usedFxRate ? pagadoUsd * _usdClpRate.rate : 0);
   const saldoPend    = totalFinal - totalPagado;
+  const fxNoteHtml = usedFxRate
+    ? `<div style="margin-top:.4rem;font-size:.72rem;color:#94a3b8">${usdClpRateNote()}</div>` : '';
   const totalPagadoHtml = (()=>{
     const totals = {};
     _pagos.filter(p=>+p.amount>0).forEach(p=>{ const c=p.currency||'clp'; totals[c]=(totals[c]||0)+(+p.amount||0); });
@@ -12609,9 +12648,12 @@ function generarRecibo(){
     </tr>`).join('') || `<tr><td colspan="3" style="padding:.45rem .6rem;color:#888">Sin pagos registrados</td></tr>`;
 
   const saldoHtml = saldoPend > 0
-    ? `<div style="margin-top:1rem;padding:.7rem 1rem;background:rgba(201,138,60,.10);border:1px solid #c98a3c;border-radius:8px;display:flex;justify-content:space-between;align-items:center">
-         <span style="font-weight:600;color:#92400e">💸 Saldo pendiente</span>
-         <span style="font-weight:800;font-size:1.1rem;color:#b45309">${money(saldoPend)}</span>
+    ? `<div style="margin-top:1rem;padding:.7rem 1rem;background:rgba(201,138,60,.10);border:1px solid #c98a3c;border-radius:8px">
+         <div style="display:flex;justify-content:space-between;align-items:center">
+           <span style="font-weight:600;color:#92400e">💸 Saldo pendiente</span>
+           <span style="font-weight:800;font-size:1.1rem;color:#b45309">${money(saldoPend)}</span>
+         </div>
+         ${fxNoteHtml}
        </div>`
     : `<div style="margin-top:1rem;padding:.7rem 1rem;background:rgba(44,122,114,.10);border:1px solid #2c7a72;border-radius:8px;text-align:center;font-weight:700;color:#1f6359">✅ Pago completo</div>`;
 
@@ -12624,7 +12666,7 @@ function generarRecibo(){
     ? `<table width="100%" cellpadding="0" cellspacing="0" style="margin-top:14px;background:rgba(201,138,60,.10);border:1px solid #c98a3c;border-radius:6px"><tr>
          <td style="padding:10px 14px;font-weight:600;color:#92400e">💸 Saldo pendiente</td>
          <td style="padding:10px 14px;text-align:right;font-weight:800;font-size:16px;color:#b45309">${money(saldoPend)}</td>
-       </tr></table>`
+       </tr>${fxNoteHtml?`<tr><td colspan="2" style="padding:0 14px 8px;font-size:11px;color:#8a8a9a">${usdClpRateNote()}</td></tr>`:''}</table>`
     : `<div style="margin-top:14px;padding:10px 14px;background:rgba(44,122,114,.10);border:1px solid #2c7a72;border-radius:6px;text-align:center;font-weight:700;color:#1f6359">✅ Pago completo</div>`;
 
   const emailHtml = `<!DOCTYPE html>

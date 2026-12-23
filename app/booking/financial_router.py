@@ -2064,6 +2064,14 @@ async def update_commissions(request: Request, x_admin_key: str = Header("")):
     return body
 
 
+# ── Tipo de cambio USD/CLP (dólar observado) ─────────────────────────────────
+
+@financial_router.get("/api/admin/usd-clp-rate")
+async def get_usd_clp_rate_endpoint(x_admin_key: str = Header("")):
+    from app.booking.exchange_rate import get_usd_clp_rate
+    return get_usd_clp_rate()
+
+
 # ── Simulator: save/load scenario + fetch actuals ────────────────────────────
 
 _SIM_DEFAULTS = {

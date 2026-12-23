@@ -1444,15 +1444,8 @@ def send_confirmation_admin_force(booking_id: int, dry_run: bool = False) -> Dic
     flex_amount       = float(d.get("flex_amount") or 0)
     coupon_discount   = float(d.get("coupon_discount") or 0)
     manual_discounts  = sum(float(dc.get("amount") or 0) for dc in descuentos if isinstance(dc, dict))
-    # Solo se suman los pagos en CLP contra el total (en CLP): no hay tipo de
-    # cambio configurado para convertir los pagos en USD.
-    total_paid        = sum(
-        float(p.get("amount") or 0) for p in pagos
-        if isinstance(p, dict) and (p.get("currency") or "clp").lower() == "clp"
-    )
-    balance_due       = max(0.0, ingreso_total - total_paid)
 
-    # Override deposit to show real paid, desglosado por moneda si hay más de una
+    # Pagos por moneda
     _paid_by_currency: Dict[str, float] = {}
     for p in pagos:
         if not isinstance(p, dict):
@@ -1462,10 +1455,34 @@ def send_confirmation_admin_force(booking_id: int, dry_run: bool = False) -> Dic
             continue
         cur = (p.get("currency") or "clp").lower()
         _paid_by_currency[cur] = _paid_by_currency.get(cur, 0.0) + amt
+    usd_paid = _paid_by_currency.get("usd", 0.0)
+
+    # Saldo pendiente: el total de la reserva está en CLP, así que los pagos
+    # en USD se convierten con el dólar observado del día solo para este
+    # cálculo operativo (no es un valor fiscal/boleteado). Si no hubo pagos
+    # en USD el resultado es exacto, igual que antes.
+    fx_rate = fx_date = None
+    fx_live = True
+    if usd_paid > 0:
+        from app.booking.exchange_rate import get_usd_clp_rate
+        _fx = get_usd_clp_rate()
+        fx_rate, fx_date, fx_live = _fx["rate"], _fx["date"], _fx["live"]
+    total_paid_clp_equiv = _paid_by_currency.get("clp", 0.0) + usd_paid * (fx_rate or 0)
+    balance_due       = max(0.0, ingreso_total - total_paid_clp_equiv)
+
+    # Override deposit to show real paid, desglosado por moneda si hay más de una
     _paid_parts = [_fmt_clp(_paid_by_currency["clp"])] if _paid_by_currency.get("clp") else []
-    if _paid_by_currency.get("usd"):
-        _paid_parts.append(f"US${_paid_by_currency['usd']:,.0f}".replace(",", "."))
+    if usd_paid:
+        _paid_parts.append(f"US${usd_paid:,.0f}".replace(",", "."))
     ctx["deposit_fmt"] = " + ".join(_paid_parts) if _paid_parts else _fmt_clp(0)
+
+    # Nota sobre el tipo de cambio usado, para mostrar junto al saldo pendiente
+    fx_note = ""
+    if usd_paid > 0 and fx_rate:
+        fx_label = f"dólar a {_fmt_clp(fx_rate)}" + (f" ({fx_date})" if fx_date else "")
+        if not fx_live:
+            fx_label += " — valor de referencia, no se pudo confirmar el tipo de cambio del día"
+        fx_note = f"* Saldo estimado convirtiendo los pagos en USD con el {fx_label}."
 
     # ── Build extras detail rows ─────────────────────────────────────────────
     ROW = (
@@ -1575,6 +1592,10 @@ def send_confirmation_admin_force(booking_id: int, dry_run: bool = False) -> Dic
         after_rows.append(PAID_ROW.format(label=label, value=value))
 
     if balance_due > 0:
+        _fx_note_html = (
+            f'<tr><td style="padding:4px 20px 0;"><p style="margin:0;color:#94a3b8;font-size:10px;">{fx_note}</p></td></tr>'
+            if fx_note else ""
+        )
         after_rows.append(
             '<tr><td style="padding:14px 20px;background:rgba(251,191,36,.07);">'
             '<table width="100%" cellspacing="0" cellpadding="0"><tr>'
@@ -1582,6 +1603,7 @@ def send_confirmation_admin_force(booking_id: int, dry_run: bool = False) -> Dic
             '<td align="right" style="color:#fbbf24;font-size:15px;font-weight:800;">'
             + _fmt_clp(balance_due)
             + '</td></tr></table></td></tr>'
+            + _fx_note_html
         )
 
     after_total_rows_html = "".join(after_rows)
