@@ -1444,11 +1444,28 @@ def send_confirmation_admin_force(booking_id: int, dry_run: bool = False) -> Dic
     flex_amount       = float(d.get("flex_amount") or 0)
     coupon_discount   = float(d.get("coupon_discount") or 0)
     manual_discounts  = sum(float(dc.get("amount") or 0) for dc in descuentos if isinstance(dc, dict))
-    total_paid        = sum(float(p.get("amount") or 0) for p in pagos if isinstance(p, dict))
+    # Solo se suman los pagos en CLP contra el total (en CLP): no hay tipo de
+    # cambio configurado para convertir los pagos en USD.
+    total_paid        = sum(
+        float(p.get("amount") or 0) for p in pagos
+        if isinstance(p, dict) and (p.get("currency") or "clp").lower() == "clp"
+    )
     balance_due       = max(0.0, ingreso_total - total_paid)
 
-    # Override deposit to show real paid
-    ctx["deposit_fmt"] = _fmt_clp(total_paid)
+    # Override deposit to show real paid, desglosado por moneda si hay más de una
+    _paid_by_currency: Dict[str, float] = {}
+    for p in pagos:
+        if not isinstance(p, dict):
+            continue
+        amt = float(p.get("amount") or 0)
+        if amt <= 0:
+            continue
+        cur = (p.get("currency") or "clp").lower()
+        _paid_by_currency[cur] = _paid_by_currency.get(cur, 0.0) + amt
+    _paid_parts = [_fmt_clp(_paid_by_currency["clp"])] if _paid_by_currency.get("clp") else []
+    if _paid_by_currency.get("usd"):
+        _paid_parts.append(f"US${_paid_by_currency['usd']:,.0f}".replace(",", "."))
+    ctx["deposit_fmt"] = " + ".join(_paid_parts) if _paid_parts else _fmt_clp(0)
 
     # ── Build extras detail rows ─────────────────────────────────────────────
     ROW = (
@@ -1553,7 +1570,9 @@ def send_confirmation_admin_force(booking_id: int, dry_run: bool = False) -> Dic
         method = (p.get("method") or p.get("tipo") or "Pago").replace("<", "&lt;")
         pdate  = p.get("date") or ""
         label  = f"✅ {method}{' · ' + pdate if pdate else ''}"
-        after_rows.append(PAID_ROW.format(label=label, value=_fmt_clp(amt)))
+        is_usd = (p.get("currency") or "clp").lower() == "usd"
+        value  = f"US${amt:,.0f}".replace(",", ".") if is_usd else _fmt_clp(amt)
+        after_rows.append(PAID_ROW.format(label=label, value=value))
 
     if balance_due > 0:
         after_rows.append(
