@@ -224,7 +224,8 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
 .pago-row input{background:var(--surface);border:1px solid var(--border);color:var(--text);
   border-radius:8px;padding:.45rem .7rem;outline:none;font-size:.83rem}
 .pago-row input:focus{border-color:var(--gold)}
-.pago-row .p-amount{width:120px;flex-shrink:0}
+.pago-row .p-amount{width:110px;flex-shrink:0}
+.pago-row .p-currency{width:62px;flex-shrink:0}
 .pago-row .p-method{flex:1}
 .pago-row .pago-fecha-native{width:130px;flex-shrink:0}
 /* No ocultar fechas de pago si algún build aplica estilos tipo flatpickr */
@@ -626,6 +627,7 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
               <option value="efectivo" selected>💵 Efectivo</option>
               <option value="transferencia">🏦 Transferencia</option>
               <option value="mercadopago">💙 MercadoPago</option>
+              <option value="paypal">🅿️ PayPal</option>
               <option value="transbank_debito">💳 Transbank Débito</option>
               <option value="transbank_credito">💳 Transbank Crédito</option>
               <option value="link_pago">🔗 Link de pago</option>
@@ -664,6 +666,7 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
         .m-efectivo{background:#1a2e1a;color:#4ade80}
         .m-transferencia{background:#1a1e2e;color:#60a5fa}
         .m-mercadopago{background:#1a1e30;color:#818cf8}
+        .m-paypal{background:#1a2030;color:#60a5fa}
         .m-transbank{background:#2e1a1a;color:#f87171}
         .m-tuu{background:#2e2a1a;color:#fbbf24}
         .m-otro{background:#1e1e2e;color:#94a3b8}
@@ -7249,7 +7252,7 @@ async function loadActivity(){
 }
 
 const METHOD_COLORS = {
-  efectivo:'#4ade80', transferencia:'#60a5fa', mercadopago:'#818cf8',
+  efectivo:'#4ade80', transferencia:'#60a5fa', mercadopago:'#818cf8', paypal:'#60a5fa',
   transbank:'#f87171', tuu:'#fbbf24', otro:'#94a3b8'
 };
 function methodBadge(m){
@@ -10322,11 +10325,13 @@ function renderHighSeasonList(){
 }
 
 // ── Payment rows ──────────────────────────────────────────────────────────────
-const METODOS = ['transferencia','mercadopago','transbank_debito','transbank_credito','link_pago','efectivo','tuu','otro'];
+const METODOS = ['transferencia','mercadopago','paypal','transbank_debito','transbank_credito','link_pago','efectivo','tuu','otro'];
 const METODO_LABELS = {
-  transferencia:'Transferencia', mercadopago:'Mercado Pago', transbank_debito:'Transbank Débito',
+  transferencia:'Transferencia', mercadopago:'Mercado Pago', paypal:'PayPal', transbank_debito:'Transbank Débito',
   transbank_credito:'Transbank Crédito', link_pago:'Link de pago', efectivo:'Efectivo', tuu:'Tuu', otro:'Otro'
 };
+const MONEDAS = ['clp','usd'];
+const MONEDA_LABELS = {clp:'CLP', usd:'USD'};
 // Hour-range options for "¿a qué hora se pagó?" (08-10, 10-12, ... 22-00, 00-02) — a
 // 2-hour range, not an exact time, since that's as precisely as staff can usually say.
 // Los cobros del Point pueden caer de madrugada (paseo de noche), de ahí 22-00 y 00-02.
@@ -10374,7 +10379,7 @@ function serializePagosForSave(){
     let d=readPagoFechaInput(el);
     if(!d) d=normalizePagoDate(p.date)||normalizePagoDate(p.paid_on)||'';
     const {date:_d,paid_on:_p,...rest}=p;
-    return {...rest,amount:+p.amount||0,method:String(p.method||'transferencia'),date:d,paid_on:d};
+    return {...rest,amount:+p.amount||0,method:String(p.method||'transferencia'),currency:String(p.currency||'clp'),date:d,paid_on:d};
   }).filter(Boolean);
 }
 
@@ -10382,12 +10387,21 @@ function renderPagos(){
   const list = document.getElementById('pagos-list');
   const totEl = document.getElementById('pagos-total');
   if(!list) return;
-  const total = _pagos.reduce((s,p)=>s+(+p.amount||0),0);
-  if(totEl) totEl.textContent = total>0 ? fmtMoney(total) : '';
+  if(totEl){
+    const totals = {};
+    _pagos.forEach(p=>{ const c=p.currency||'clp'; totals[c]=(totals[c]||0)+(+p.amount||0); });
+    const parts = MONEDAS.filter(c=>totals[c]>0).map(c=>
+      c==='usd' ? `US$${Math.round(totals[c]).toLocaleString('es-CL')}` : fmtMoney(totals[c]));
+    totEl.textContent = parts.join(' + ');
+  }
   list.innerHTML = _pagos.map((p,i)=>`
     <div class="pago-row">
-      <input class="p-amount" type="number" value="${p.amount||''}" placeholder="Monto $"
+      <input class="p-amount" type="number" value="${p.amount||''}" placeholder="Monto"
         oninput="_pagos[${i}].amount=+this.value;renderPagosTotal();calcIvaVenta()">
+      <select class="p-currency" title="Moneda del pago" onchange="_pagos[${i}].currency=this.value;renderPagosTotal()"
+        style="background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.45rem .5rem;font-size:.83rem;outline:none">
+        ${MONEDAS.map(c=>`<option value="${c}"${(p.currency||'clp')===c?' selected':''}>${MONEDA_LABELS[c]}</option>`).join('')}
+      </select>
       <select class="p-method" onchange="_pagos[${i}].method=this.value"
         style="background:var(--surface);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.45rem .7rem;font-size:.83rem;outline:none;flex:1">
         ${METODOS.map(m=>`<option value="${m}"${p.method===m?' selected':''}>${METODO_LABELS[m]||m}</option>`).join('')}
@@ -10412,9 +10426,13 @@ function renderPagos(){
 
 function renderPagosTotal(){
   const totEl = document.getElementById('pagos-total');
-  if(!totEl) return;
-  const paid = _pagos.reduce((s,p)=>s+(+p.amount||0),0);
-  totEl.textContent = paid>0 ? fmtMoney(paid) : '';
+  if(totEl){
+    const totals = {};
+    _pagos.forEach(p=>{ const c=p.currency||'clp'; totals[c]=(totals[c]||0)+(+p.amount||0); });
+    const parts = MONEDAS.filter(c=>totals[c]>0).map(c=>
+      c==='usd' ? `US$${Math.round(totals[c]).toLocaleString('es-CL')}` : fmtMoney(totals[c]));
+    totEl.textContent = parts.join(' + ');
+  }
   syncPagoFaltante();
 }
 
@@ -10423,7 +10441,8 @@ function syncPagoFaltante(){
   const valEl = document.getElementById('pago-faltante-val');
   if(!wrap||!valEl) return;
   const total = +(document.getElementById('e-ingreso_total')?.value||0);
-  const paid  = _pagos.reduce((s,p)=>s+(+p.amount||0),0);
+  // Solo se compara contra pagos en CLP: no hay tipo de cambio para convertir USD.
+  const paid  = _pagos.reduce((s,p)=>s+((p.currency||'clp')==='clp'?(+p.amount||0):0),0);
   const falt  = total - paid;
   if(falt > 0){
     wrap.style.display = 'flex';
@@ -10440,7 +10459,7 @@ function todayLocalISO(){
 }
 
 function addPago(){
-  _pagos.push({amount:'',method:'transferencia',date:todayLocalISO(),hora_rango:'',boletado:false});
+  _pagos.push({amount:'',method:'transferencia',currency:'clp',date:todayLocalISO(),hora_rango:'',boletado:false});
   renderPagos();
 }
 
@@ -10448,6 +10467,7 @@ function initPagos(pagosArr){
   _pagos = Array.isArray(pagosArr) ? pagosArr.map(p=>({
     ...p,
     method:(p.method||'').toLowerCase()||'transferencia',
+    currency:(p.currency||'').toLowerCase()||'clp',
     date: normalizePagoDate(
       (p.date!=null&&p.date!=='')?p.date
       :((p.paid_on!=null&&p.paid_on!=='')?p.paid_on:(p.fecha!=null?p.fecha:''))
@@ -11194,7 +11214,8 @@ function syncFlexTotal(){
 function calcIvaVenta(){
   const info = document.getElementById('e-iva-venta-info');
   if(!info) return;
-  const boletadoAmt = _pagos.filter(p => p.boletado).reduce((s,p) => s + (+p.amount||0), 0);
+  // Solo CLP: la boleta/IVA se emite en pesos, no hay tipo de cambio para convertir USD.
+  const boletadoAmt = _pagos.filter(p => p.boletado && (p.currency||'clp')==='clp').reduce((s,p) => s + (+p.amount||0), 0);
   if(!boletadoAmt){
     info.textContent = 'Sin pagos boletados.';
     return;
@@ -15073,6 +15094,7 @@ function _cfMethodLabel(method){
   const labels = {
     efectivo: 'Efectivo',
     mercadopago: 'MercadoPago',
+    paypal: 'PayPal',
     transbank: 'Transbank',
     transferencia: 'Transferencia',
     tuu: 'Tuu',
