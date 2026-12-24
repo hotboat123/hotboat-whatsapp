@@ -2249,27 +2249,32 @@ async def send_daily_summary_now(x_admin_key: str = Header("")):
 
 @admin_router.post("/api/admin/financial/sales-comparison/test-email")
 async def send_sales_comparison_test_email(x_admin_key: str = Header("")):
-    """Manually send a standalone test email with just the new 'Ventas
-    acumuladas' (semana/mes/año vs. año anterior/budget/forecast) section,
-    to preview it before wiring it into the real 08:00 morning digest."""
+    """Manually send a standalone test email with the new 'Ventas
+    acumuladas' (semana/mes/año vs. año anterior/budget/forecast) and
+    'Marketing (Meta + Google)' sections, to preview them before wiring
+    them into the real 08:00 morning digest."""
     _check_auth(x_admin_key)
     from app.config import get_settings
     from app.email.send_email import send_email
     from app.booking.daily_digest_email import (
-        _build_sales_comparison_section, _digest_wrapper, _recipients, _from_addr,
+        _build_sales_comparison_section, _build_marketing_comparison_section,
+        _digest_wrapper, _recipients, _from_addr,
     )
     settings = get_settings()
-    section = await asyncio.to_thread(_build_sales_comparison_section)
-    if not section:
-        raise HTTPException(status_code=500, detail="No se pudo generar la sección (ver logs del servidor)")
+    sections = [s for s in [
+        await asyncio.to_thread(_build_sales_comparison_section),
+        await asyncio.to_thread(_build_marketing_comparison_section),
+    ] if s]
+    if not sections:
+        raise HTTPException(status_code=500, detail="No se pudo generar ninguna sección (ver logs del servidor)")
     html = _digest_wrapper(
-        "🧪 TEST — Ventas acumuladas",
+        "🧪 TEST — Ventas y marketing",
         "Vista previa — todavía no se envía automáticamente en el resumen de la mañana",
-        section,
+        "".join(sections),
     )
     result = await asyncio.to_thread(
         send_email,
-        to=_recipients(settings), subject="🧪 TEST — Ventas acumuladas (preview)",
+        to=_recipients(settings), subject="🧪 TEST — Ventas y marketing (preview)",
         html=html, from_address=_from_addr(settings), trigger="test_sales_comparison",
     )
     if not result.get("sent"):

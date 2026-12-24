@@ -401,6 +401,64 @@ def _build_sales_comparison_section() -> Optional[str]:
     return _section("📊", "Ventas acumuladas", table, note=note)
 
 
+def _pct_used_badge(pct: Optional[float]) -> str:
+    if pct is None:
+        return '<span style="color:#475569;font-size:10px">—</span>'
+    color = "#f87171" if pct >= 100 else "#4ade80"
+    return f'<span style="color:{color};font-size:10px;font-weight:700">{pct:.0f}% usado</span>'
+
+
+def _build_marketing_comparison_section() -> Optional[str]:
+    """Gasto acumulado de la semana/mes en Meta y Google Ads vs. el
+    presupuesto mensual cargado en Finanzas → Budget (prorrateado a "lo que
+    toca gastado a esta altura del período"). Pedido de Tomás."""
+    from app.booking.marketing_comparison import get_marketing_comparison
+    try:
+        data = get_marketing_comparison()
+    except Exception as e:
+        logger.error("daily_digest: marketing_comparison section failed: %s", e)
+        return None
+
+    kinds = ["week", "month"]
+    rows = [("meta_actual", "meta_budget", "📘 Meta"), ("google_actual", "google_budget", "🔴 Google"),
+            ("total_actual", "total_budget", "Σ Total")]
+
+    header = '<th style="padding:6px 8px;text-align:left;color:#64748b;font-size:10px;text-transform:uppercase;border-bottom:1px solid #1e2d45">&nbsp;</th>'
+    header += "".join(
+        f'<th style="padding:6px 8px;text-align:right;color:#64748b;font-size:10px;text-transform:uppercase;border-bottom:1px solid #1e2d45">{data[k]["label"]}</th>'
+        for k in kinds
+    )
+
+    body_rows = []
+    for actual_field, budget_field, label in rows:
+        actual_cells = []
+        budget_cells = []
+        for k in kinds:
+            actual_val = data[k].get(actual_field)
+            budget_val = data[k].get(budget_field)
+            actual_cells.append(
+                f'<td style="padding:7px 8px;text-align:right;border-bottom:1px solid #1e2d45;'
+                f'color:#e2e8f0;font-size:13px;font-weight:700">{_fmt_clp(actual_val)}</td>'
+            )
+            pct = (actual_val / budget_val * 100) if budget_val else None
+            budget_html = f'{_fmt_clp(budget_val)}<br>{_pct_used_badge(pct)}' if budget_val is not None else '—'
+            budget_cells.append(
+                f'<td style="padding:7px 8px;text-align:right;border-bottom:1px solid #1e2d45;'
+                f'color:#94a3b8;font-size:12px">{budget_html}</td>'
+            )
+        body_rows.append(
+            f'<tr><td style="padding:7px 8px;color:#e2e8f0;font-size:12px;font-weight:700">{label}</td>{"".join(actual_cells)}</tr>'
+        )
+        body_rows.append(
+            f'<tr><td style="padding:7px 8px;border-bottom:1px solid #1e2d45;color:#64748b;font-size:11px;padding-left:16px">presupuesto</td>{"".join(budget_cells)}</tr>'
+        )
+
+    table = f'<table width="100%" cellspacing="0" style="border-collapse:collapse"><tr>{header}</tr>{"".join(body_rows)}</table>'
+    note = ("Presupuesto = el de Finanzas → Budget para este mes, prorrateado a los días corridos "
+            "(semana: tasa semanal derivada del mes). Sin presupuesto cargado → \"—\".")
+    return _section("📣", "Marketing (Meta + Google)", table, note=note)
+
+
 # ── Senders ────────────────────────────────────────────────────────────────────
 
 def send_morning_digest_email() -> dict:
@@ -417,6 +475,7 @@ def send_morning_digest_email() -> dict:
     builders = [
         _build_today_bookings_section(today),
         # _build_sales_comparison_section(),  # TODO: habilitar cuando Tomás confirme la prueba
+        # _build_marketing_comparison_section(),  # TODO: habilitar cuando Tomás confirme la prueba
         _build_yesterday_section(yesterday),
         _build_pending_video_section(),
         _build_marketing_section(yesterday),
