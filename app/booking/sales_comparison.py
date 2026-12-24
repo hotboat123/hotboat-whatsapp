@@ -103,14 +103,18 @@ def _period_start(kind: str, today: date) -> date:
 
 
 def _trend_multiplier(today: date) -> float:
-    """Tendencia reciente: venta de los últimos 30 días vs los mismos 30 días
-    del año pasado. Acotada [0.5, 2.0] para que no se dispare con un dato
-    atípico."""
-    t_this = _revenue_sum(today - timedelta(days=29), today)
+    """Tendencia reciente: venta de los últimos 60 días vs los mismos 60 días
+    del año pasado. Se probaron varias ventanas con datos reales: 14 días
+    queda demasiado ruidosa (una reserva grande la dispara), 30 días
+    subestima el crecimiento real (quedaba muy por debajo del crecimiento
+    acumulado del año), 60-90 días es el punto donde se estabiliza y queda
+    cerca del crecimiento interanual real. Acotada [0.5, 3.0] -- HotBoat
+    viene creciendo muy rápido, un tope de 2.0x se quedaba corto."""
+    t_this = _revenue_sum(today - timedelta(days=59), today)
     ly_end = _shift_back_year(today)
-    t_last = _revenue_sum(ly_end - timedelta(days=29), ly_end)
+    t_last = _revenue_sum(ly_end - timedelta(days=59), ly_end)
     if t_last > 0:
-        return max(0.5, min(2.0, t_this / t_last))
+        return max(0.5, min(3.0, t_this / t_last))
     return 1.0
 
 
