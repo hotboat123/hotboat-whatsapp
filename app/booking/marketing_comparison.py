@@ -39,6 +39,13 @@ def _spend_sum(fetcher, d_from: date, d_to: date) -> float:
     return sum(float(r.get("amount") or 0) for r in rows)
 
 
+def _shift_back_year(d: date) -> date:
+    try:
+        return d.replace(year=d.year - 1)
+    except ValueError:
+        return d.replace(year=d.year - 1, day=28)
+
+
 _LABELS = {"week": "Semana", "month": "Mes"}
 
 
@@ -74,13 +81,20 @@ def get_marketing_comparison(today: Optional[date] = None) -> Dict[str, Dict]:
         meta_budget = (meta_full * frac) if meta_full > 0 else None
         google_budget = (google_full * frac) if google_full > 0 else None
 
+        ly_start, ly_end = _shift_back_year(start), _shift_back_year(today)
+        meta_last_year = _spend_sum(_get_marketing_costs_range, ly_start, ly_end)
+        google_last_year = _spend_sum(_get_google_ads_costs_range, ly_start, ly_end)
+
         out[kind] = {
             "label": _LABELS[kind],
             "meta_actual": round(meta_actual),
+            "meta_last_year": round(meta_last_year),
             "meta_budget": round(meta_budget) if meta_budget is not None else None,
             "google_actual": round(google_actual),
+            "google_last_year": round(google_last_year),
             "google_budget": round(google_budget) if google_budget is not None else None,
             "total_actual": round(meta_actual + google_actual),
+            "total_last_year": round(meta_last_year + google_last_year),
             "total_budget": (
                 round((meta_budget or 0) + (google_budget or 0))
                 if (meta_budget is not None or google_budget is not None) else None

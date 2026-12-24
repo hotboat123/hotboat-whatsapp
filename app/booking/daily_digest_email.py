@@ -420,8 +420,9 @@ def _build_marketing_comparison_section() -> Optional[str]:
         return None
 
     kinds = ["week", "month"]
-    rows = [("meta_actual", "meta_budget", "📘 Meta"), ("google_actual", "google_budget", "🔴 Google"),
-            ("total_actual", "total_budget", "Σ Total")]
+    rows = [("meta_actual", "meta_last_year", "meta_budget", "📘 Meta"),
+            ("google_actual", "google_last_year", "google_budget", "🔴 Google"),
+            ("total_actual", "total_last_year", "total_budget", "Σ Total")]
 
     header = '<th style="padding:6px 8px;text-align:left;color:#64748b;font-size:10px;text-transform:uppercase;border-bottom:1px solid #1e2d45">&nbsp;</th>'
     header += "".join(
@@ -430,15 +431,20 @@ def _build_marketing_comparison_section() -> Optional[str]:
     )
 
     body_rows = []
-    for actual_field, budget_field, label in rows:
-        actual_cells = []
-        budget_cells = []
+    for actual_field, ly_field, budget_field, label in rows:
+        actual_cells, ly_cells, budget_cells = [], [], []
         for k in kinds:
             actual_val = data[k].get(actual_field)
+            ly_val = data[k].get(ly_field)
             budget_val = data[k].get(budget_field)
             actual_cells.append(
                 f'<td style="padding:7px 8px;text-align:right;border-bottom:1px solid #1e2d45;'
                 f'color:#e2e8f0;font-size:13px;font-weight:700">{_fmt_clp(actual_val)}</td>'
+            )
+            ly_pct = _pct_vs_actual(actual_val, ly_val)
+            ly_cells.append(
+                f'<td style="padding:7px 8px;text-align:right;border-bottom:1px solid #1e2d45;'
+                f'color:#94a3b8;font-size:12px">{_fmt_clp(ly_val)}<br>{_pct_badge(ly_pct)}</td>'
             )
             pct = (actual_val / budget_val * 100) if budget_val else None
             budget_html = f'{_fmt_clp(budget_val)}<br>{_pct_used_badge(pct)}' if budget_val is not None else '—'
@@ -450,11 +456,15 @@ def _build_marketing_comparison_section() -> Optional[str]:
             f'<tr><td style="padding:7px 8px;color:#e2e8f0;font-size:12px;font-weight:700">{label}</td>{"".join(actual_cells)}</tr>'
         )
         body_rows.append(
+            f'<tr><td style="padding:7px 8px;color:#64748b;font-size:11px;padding-left:16px">año anterior</td>{"".join(ly_cells)}</tr>'
+        )
+        body_rows.append(
             f'<tr><td style="padding:7px 8px;border-bottom:1px solid #1e2d45;color:#64748b;font-size:11px;padding-left:16px">presupuesto</td>{"".join(budget_cells)}</tr>'
         )
 
     table = f'<table width="100%" cellspacing="0" style="border-collapse:collapse"><tr>{header}</tr>{"".join(body_rows)}</table>'
-    note = ("Presupuesto = el de Finanzas → Budget para este mes, prorrateado a los días corridos "
+    note = ("% en \"año anterior\" = cuánto está Actual arriba/abajo de ese gasto. "
+            "Presupuesto = el de Finanzas → Budget para este mes, prorrateado a los días corridos "
             "(semana: tasa semanal derivada del mes). Sin presupuesto cargado → \"—\".")
     return _section("📣", "Marketing (Meta + Google)", table, note=note)
 
