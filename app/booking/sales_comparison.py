@@ -60,7 +60,16 @@ def save_year_forecast(year_key: str, amount: float) -> None:
     set_setting(_PLAN_SETTING_KEY, json.dumps(plan))
 
 
+_IVA_FACTOR = 1.19  # mismo _strip_iva_from_pnl_days() que usa el P&L de Finanzas
+
+
 def _revenue_sum(d_from: date, d_to: date) -> float:
+    """Venta neta de IVA, mismo criterio que el P&L de Finanzas
+    (_build_pnl_days + _strip_iva_from_pnl_days): ingreso_total de las
+    reservas menos descuentos manuales, MÁS gift cards redimidas en el
+    rango (reconocidas en el P&L el día que se usó el paseo, no el día
+    que se compró la gift card -- ver _get_gift_cards_pnl_range), todo
+    dividido por 1.19."""
     if d_from > d_to:
         return 0.0
     with get_connection() as conn:
@@ -83,7 +92,14 @@ def _revenue_sum(d_from: date, d_to: date) -> float:
         except Exception:
             desc = 0.0
         total += max(0.0, gross - min(max(0.0, desc), gross))
-    return total
+
+    try:
+        from app.booking.financial_router import _get_gift_cards_pnl_range
+        total += sum(gc["amount"] for gc in _get_gift_cards_pnl_range(d_from, d_to))
+    except Exception:
+        logger.exception("sales_comparison: no se pudo sumar gift cards redimidas")
+
+    return total / _IVA_FACTOR
 
 
 def _shift_back_year(d: date) -> date:
@@ -120,7 +136,10 @@ def _trend_multiplier(today: date) -> float:
 
 def _manual_forecast_full_period(kind: str, today: date, plan: Dict) -> Optional[float]:
     """Forecast manual cargado para el período COMPLETO (semana/mes/año
-    actual), tal como lo ingresa Tomás en la pestaña Forecast."""
+    actual), tal como lo ingresa Tomás en la pestaña Forecast -- ahí se
+    carga en bruto (mismo criterio que "actual_income" del forecast-table),
+    así que se divide por el mismo factor de IVA para que calce con el
+    resto de esta tabla, que es neta de IVA."""
     if kind == "week":
         iso = today.isocalendar()
         key = f"{iso.year}-W{iso.week:02d}"
@@ -131,7 +150,7 @@ def _manual_forecast_full_period(kind: str, today: date, plan: Dict) -> Optional
     else:
         key = str(today.year)
         val = plan.get(_YEAR_FORECAST_KEY, {}).get(key)
-    return float(val) if val is not None else None
+    return float(val) / _IVA_FACTOR if val is not None else None
 
 
 def _period_fraction_elapsed(kind: str, today: date) -> float:
