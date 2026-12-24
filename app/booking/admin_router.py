@@ -2247,6 +2247,36 @@ async def send_daily_summary_now(x_admin_key: str = Header("")):
     return {"ok": True, **result}
 
 
+@admin_router.post("/api/admin/financial/sales-comparison/test-email")
+async def send_sales_comparison_test_email(x_admin_key: str = Header("")):
+    """Manually send a standalone test email with just the new 'Ventas
+    acumuladas' (semana/mes/año vs. año anterior/budget/forecast) section,
+    to preview it before wiring it into the real 08:00 morning digest."""
+    _check_auth(x_admin_key)
+    from app.config import get_settings
+    from app.email.send_email import send_email
+    from app.booking.daily_digest_email import (
+        _build_sales_comparison_section, _digest_wrapper, _recipients, _from_addr,
+    )
+    settings = get_settings()
+    section = await asyncio.to_thread(_build_sales_comparison_section)
+    if not section:
+        raise HTTPException(status_code=500, detail="No se pudo generar la sección (ver logs del servidor)")
+    html = _digest_wrapper(
+        "🧪 TEST — Ventas acumuladas",
+        "Vista previa — todavía no se envía automáticamente en el resumen de la mañana",
+        section,
+    )
+    result = await asyncio.to_thread(
+        send_email,
+        to=_recipients(settings), subject="🧪 TEST — Ventas acumuladas (preview)",
+        html=html, from_address=_from_addr(settings), trigger="test_sales_comparison",
+    )
+    if not result.get("sent"):
+        raise HTTPException(status_code=500, detail=result.get("reason", "send failed"))
+    return {"ok": True, **result}
+
+
 @admin_router.post("/api/admin/meta-daily-report/send")
 async def send_meta_daily_report_now(report_date: str | None = None, x_admin_key: str = Header("")):
     """Manually trigger the daily Meta Ads report email (same as the 09:00

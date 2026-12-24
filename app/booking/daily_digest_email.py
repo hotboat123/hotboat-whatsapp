@@ -340,6 +340,67 @@ def _build_whatsapp_digest_section(today: date) -> Optional[str]:
         return None
 
 
+def _pct_vs_actual(actual: float, ref: Optional[float]) -> Optional[float]:
+    if not ref:
+        return None
+    return (actual / ref - 1) * 100
+
+
+def _pct_badge(pct: Optional[float]) -> str:
+    if pct is None:
+        return '<span style="color:#475569;font-size:10px">—</span>'
+    color = "#4ade80" if pct >= 0 else "#f87171"
+    arrow = "▲" if pct >= 0 else "▼"
+    return f'<span style="color:{color};font-size:10px;font-weight:700">{arrow} {abs(pct):.0f}%</span>'
+
+
+def _build_sales_comparison_section() -> Optional[str]:
+    """Venta acumulada de semana/mes/año vs. año anterior, budget (año
+    anterior +20%) y forecast (editable en Finanzas → Forecast; si no hay
+    valor manual se estima con la tendencia reciente). Pedido de Tomás."""
+    from app.booking.sales_comparison import get_sales_comparison
+    try:
+        data = get_sales_comparison()
+    except Exception as e:
+        logger.error("daily_digest: sales_comparison section failed: %s", e)
+        return None
+
+    kinds = ["week", "month", "year"]
+    rows = [("actual", "Actual", False), ("last_year", "Año anterior", True),
+            ("budget", "Budget", True), ("forecast", "Forecast", True)]
+
+    header = '<th style="padding:6px 8px;text-align:left;color:#64748b;font-size:10px;text-transform:uppercase;border-bottom:1px solid #1e2d45">&nbsp;</th>'
+    header += "".join(
+        f'<th style="padding:6px 8px;text-align:right;color:#64748b;font-size:10px;text-transform:uppercase;border-bottom:1px solid #1e2d45">{data[k]["label"]}</th>'
+        for k in kinds
+    )
+
+    body_rows = []
+    for field, label, show_pct in rows:
+        label_extra = " ✏️" if field == "forecast" and any(data[k].get("forecast_is_manual") for k in kinds) else ""
+        cells = []
+        for k in kinds:
+            val = data[k].get(field)
+            amt_html = _fmt_clp(val) if val is not None else "—"
+            pct_html = ""
+            if show_pct:
+                pct = _pct_vs_actual(data[k]["actual"], val)
+                pct_html = f'<br>{_pct_badge(pct)}'
+            weight = "700" if field == "actual" else "500"
+            cells.append(
+                f'<td style="padding:7px 8px;text-align:right;border-bottom:1px solid #1e2d45;'
+                f'color:#e2e8f0;font-size:13px;font-weight:{weight}">{amt_html}{pct_html}</td>'
+            )
+        body_rows.append(
+            f'<tr><td style="padding:7px 8px;border-bottom:1px solid #1e2d45;color:#94a3b8;font-size:12px">{label}{label_extra}</td>{"".join(cells)}</tr>'
+        )
+
+    table = f'<table width="100%" cellspacing="0" style="border-collapse:collapse"><tr>{header}</tr>{"".join(body_rows)}</table>'
+    note = ("% = cuánto está Actual arriba/abajo de esa fila. Budget = año anterior +20%. "
+            "Forecast editable en Finanzas → Forecast (✏️ = ya tiene un valor cargado a mano).")
+    return _section("📊", "Ventas acumuladas", table, note=note)
+
+
 # ── Senders ────────────────────────────────────────────────────────────────────
 
 def send_morning_digest_email() -> dict:
@@ -355,6 +416,7 @@ def send_morning_digest_email() -> dict:
 
     builders = [
         _build_today_bookings_section(today),
+        # _build_sales_comparison_section(),  # TODO: habilitar cuando Tomás confirme la prueba
         _build_yesterday_section(yesterday),
         _build_pending_video_section(),
         _build_marketing_section(yesterday),

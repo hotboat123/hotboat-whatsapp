@@ -1534,12 +1534,12 @@ def _load_plan() -> Dict:
 async def save_plan_entry(request: Request, x_admin_key: str = Header("")):
     """Save a single budget or forecast entry (week or month)."""
     body = await request.json()
-    entry_type = body.get("type")  # "week_budget" | "week_forecast" | "month_forecast" | "week_cost_forecast" | "month_cost_forecast"
-    key        = body.get("key")   # "2026-W22" or "2026-06"
+    entry_type = body.get("type")  # "week_budget" | "week_forecast" | "month_forecast" | "year_forecast" | "week_cost_forecast" | "month_cost_forecast"
+    key        = body.get("key")   # "2026-W22" or "2026-06" or "2026"
     amount     = int(body.get("amount") or 0)
-    if entry_type not in ("week_budget", "week_forecast", "month_forecast",
+    if entry_type not in ("week_budget", "week_forecast", "month_forecast", "year_forecast",
                           "week_cost_forecast", "month_cost_forecast"):
-        raise HTTPException(400, "type must be week_budget, week_forecast, month_forecast, week_cost_forecast, or month_cost_forecast")
+        raise HTTPException(400, "type must be week_budget, week_forecast, month_forecast, year_forecast, week_cost_forecast, or month_cost_forecast")
     if not key:
         raise HTTPException(400, "key required")
     plan = _load_plan()
