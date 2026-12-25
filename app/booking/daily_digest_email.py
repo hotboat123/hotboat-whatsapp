@@ -484,8 +484,8 @@ def send_morning_digest_email() -> dict:
 
     builders = [
         _build_today_bookings_section(today),
-        # _build_sales_comparison_section(),  # TODO: habilitar cuando Tomás confirme la prueba
-        # _build_marketing_comparison_section(),  # TODO: habilitar cuando Tomás confirme la prueba
+        _build_sales_comparison_section(),
+        _build_marketing_comparison_section(),
         _build_yesterday_section(yesterday),
         _build_pending_video_section(),
         _build_marketing_section(yesterday),
@@ -493,7 +493,7 @@ def send_morning_digest_email() -> dict:
         _build_tabla_shortfall_section(),
     ]
     if today.weekday() == 0:  # Monday
-        builders.insert(3, _build_weekly_section(today))
+        builders.insert(5, _build_weekly_section(today))
 
     sections = [s for s in builders if s]
     html = _digest_wrapper(
