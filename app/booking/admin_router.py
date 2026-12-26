@@ -2259,6 +2259,18 @@ async def send_morning_digest_now(x_admin_key: str = Header("")):
     return {"ok": True, **result}
 
 
+@admin_router.post("/api/admin/daily-summary/evening-digest/send")
+async def send_evening_digest_now(x_admin_key: str = Header("")):
+    """Manually trigger the real consolidated evening digest email (same as
+    the 21:00 job) — mainly for testing after a deploy."""
+    _check_auth(x_admin_key)
+    from app.booking.daily_digest_email import send_evening_digest_email
+    result = await asyncio.to_thread(send_evening_digest_email)
+    if not result.get("sent"):
+        raise HTTPException(status_code=500, detail=result.get("reason", "send failed"))
+    return {"ok": True, **result}
+
+
 @admin_router.post("/api/admin/financial/sales-comparison/test-email")
 async def send_sales_comparison_test_email(x_admin_key: str = Header("")):
     """Manually send a standalone test email with the new 'Ventas
