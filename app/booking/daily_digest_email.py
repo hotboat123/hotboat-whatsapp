@@ -531,6 +531,8 @@ def send_evening_digest_email() -> dict:
 
     sections = [s for s in [
         _build_today_bookings_section(today),
+        _build_sales_comparison_section(),
+        _build_marketing_comparison_section(),
         _build_whatsapp_digest_section(today),
         _build_pending_video_section(),
         _build_transportista_section(tomorrow),
