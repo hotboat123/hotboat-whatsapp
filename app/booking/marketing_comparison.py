@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 
 
 def _period_start(kind: str, today: date) -> date:
+    if kind == "day":
+        return today
     if kind == "week":
         return today - timedelta(days=today.weekday())
     return today.replace(day=1)
@@ -46,7 +48,7 @@ def _shift_back_year(d: date) -> date:
         return d.replace(year=d.year - 1, day=28)
 
 
-_LABELS = {"week": "Semana", "month": "Mes"}
+_LABELS = {"day": "Día", "week": "Semana", "month": "Mes"}
 
 
 def get_marketing_comparison(today: Optional[date] = None) -> Dict[str, Dict]:
@@ -63,13 +65,16 @@ def get_marketing_comparison(today: Optional[date] = None) -> Dict[str, Dict]:
     days_in_month = calendar.monthrange(today.year, today.month)[1]
 
     out: Dict[str, Dict] = {}
-    for kind in ("week", "month"):
+    for kind in ("day", "week", "month"):
         start = _period_start(kind, today)
         elapsed = (today - start).days + 1
-        total_days = 7 if kind == "week" else days_in_month
+        total_days = 1 if kind == "day" else (7 if kind == "week" else days_in_month)
         frac = max(0.0, min(1.0, elapsed / total_days))
 
-        if kind == "week":
+        if kind == "day":
+            meta_full = (meta_month_budget / days_in_month) if days_in_month else 0.0
+            google_full = (google_month_budget / days_in_month) if days_in_month else 0.0
+        elif kind == "week":
             meta_full = (meta_month_budget * 7 / days_in_month) if days_in_month else 0.0
             google_full = (google_month_budget * 7 / days_in_month) if days_in_month else 0.0
         else:

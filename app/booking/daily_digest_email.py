@@ -419,7 +419,7 @@ def _build_marketing_comparison_section() -> Optional[str]:
         logger.error("daily_digest: marketing_comparison section failed: %s", e)
         return None
 
-    kinds = ["week", "month"]
+    kinds = ["day", "week", "month"]
     rows = [("meta_actual", "meta_last_year", "meta_budget", "📘 Meta"),
             ("google_actual", "google_last_year", "google_budget", "🔴 Google"),
             ("total_actual", "total_last_year", "total_budget", "Σ Total")]
@@ -465,7 +465,7 @@ def _build_marketing_comparison_section() -> Optional[str]:
     table = f'<table width="100%" cellspacing="0" style="border-collapse:collapse"><tr>{header}</tr>{"".join(body_rows)}</table>'
     note = ("% en \"año anterior\" = cuánto está Actual arriba/abajo de ese gasto. "
             "Presupuesto = el de Finanzas → Budget para este mes, prorrateado a los días corridos "
-            "(semana: tasa semanal derivada del mes). Sin presupuesto cargado → \"—\".")
+            "(día/semana: tasa derivada del mes). Sin presupuesto cargado → \"—\".")
     return _section("📣", "Marketing (Meta + Google)", table, note=note)
 
 
