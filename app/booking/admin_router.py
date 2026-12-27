@@ -2247,6 +2247,15 @@ async def send_daily_summary_now(x_admin_key: str = Header("")):
     return {"ok": True, **result}
 
 
+@admin_router.get("/api/admin/financial/marketing-comparison/debug")
+async def get_marketing_comparison_debug(x_admin_key: str = Header("")):
+    """Read-only JSON dump of get_marketing_comparison() — útil para
+    verificar un deploy sin tener que mandar un mail de prueba."""
+    _check_auth(x_admin_key)
+    from app.booking.marketing_comparison import get_marketing_comparison
+    return await asyncio.to_thread(get_marketing_comparison)
+
+
 @admin_router.post("/api/admin/daily-summary/morning-digest/send")
 async def send_morning_digest_now(x_admin_key: str = Header("")):
     """Manually trigger the real consolidated morning digest email (same as
