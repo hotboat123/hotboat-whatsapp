@@ -15750,7 +15750,7 @@ function renderForecast(data, view){
     if(isPast && fuResult !== null && m.actual_result !== null && m.actual_result !== undefined){
       const d2 = m.actual_result - fuResult;
       uDeltaHtml = `<span style="color:${d2>=0?'var(--green)':'var(--red)'};font-size:.78rem">${d2>=0?'+':''}${fmtClpK(d2)}<br><span style="font-size:.6rem;opacity:.7">real vs fc</span></span>`;
-    } else if(!isPast && fuResult !== null && (bi || bc)){
+    } else if(!isPast && fuResult !== null && bi){
       const d2 = fuResult - buResult;
       uDeltaHtml = `<span style="color:${d2>=0?'var(--green)':'var(--red)'};font-size:.78rem">${d2>=0?'+':''}${fmtClpK(d2)}<br><span style="font-size:.6rem;opacity:.7">fc vs budget</span></span>`;
     }
