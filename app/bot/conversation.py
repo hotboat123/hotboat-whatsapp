@@ -1152,8 +1152,25 @@ Yo lo agrego automáticamente al carrito y luego puedes:
                 language = conversation.get("metadata", {}).get("language", "es")
                 ai_response = await self._try_ai_fallback(message_text, conversation, contact_name, language, from_number)
                 response = ai_response or self._get_main_menu_message(language)
-            
-            
+
+            # Safety net: every branch above assigns to `response`, but several
+            # of the awaiting_*-gated sub-handlers (party size, date/time,
+            # menu flows) can legitimately return None when they can't parse
+            # an unexpectedly free-form answer — e.g. a transcribed voice note
+            # answering "¿cuántas personas?" with "somos dos, mi pareja y yo"
+            # instead of a bare digit. Unlike the final else-branch (which
+            # already falls back to the AI/main-menu above), those branches
+            # left the customer's message completely unanswered instead of
+            # just failing to route it. Found 2026-12-28: audio messages hit
+            # this far more than typed ones, since transcripts tend to be
+            # longer and more conversational than what customers type at the
+            # same prompts.
+            if not response:
+                logger.warning(
+                    f"A scripted branch returned an empty response for {from_number}; falling back to main menu"
+                )
+                response = self._get_main_menu_message(metadata.get("language", "es"))
+
             # Add response to history. response can be a {"type": "sequence",
             # "messages": [...]} dict (kids/safety/rain FAQ branches above,
             # sent to WhatsApp as several delayed bubbles) — must be flattened

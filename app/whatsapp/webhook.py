@@ -1660,6 +1660,121 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                         logger.error(f"❌ Error sending PDF: {e}")
                 
                 response_text = response["text"]
+            elif isinstance(response, dict) and response.get("type") == "experiences_pdf":
+                logger.info("Sending experiences response (PDF opcional + imágenes) (triggered by image message)")
+
+                await whatsapp_client.send_text_message(from_number, response["text"])
+
+                from app.utils.media_handler import (
+                    get_experiences_delivery_items,
+                    get_experiences_pdf_path,
+                    guess_image_mime,
+                )
+
+                pdf_path = get_experiences_pdf_path()
+                if pdf_path:
+                    try:
+                        media_id_pdf = await whatsapp_client.upload_media(pdf_path, mime_type="application/pdf")
+                        if media_id_pdf:
+                            await whatsapp_client.send_document_message(
+                                to=from_number,
+                                media_id=media_id_pdf,
+                                filename="Experiencias_Pucon_HotBoat.pdf",
+                                caption="📄 Resumen PDF — Rafting, Cabalgata y Navegación",
+                            )
+                            logger.info("✅ Experiences PDF sent")
+                    except Exception as e:
+                        logger.error(f"❌ Error sending experiences PDF: {e}")
+
+                delivery = get_experiences_delivery_items()
+                if delivery:
+                    for idx, (image_path, caption) in enumerate(delivery, 1):
+                        try:
+                            mime = guess_image_mime(image_path)
+                            logger.info(f"Uploading experience image {idx}/{len(delivery)}: {image_path} ({mime})")
+                            media_id = await whatsapp_client.upload_media(image_path, mime_type=mime)
+                            if media_id:
+                                await whatsapp_client.send_image_message(
+                                    to=from_number,
+                                    media_id=media_id,
+                                    caption=caption,
+                                )
+                                logger.info(f"✅ Experience image {idx} sent")
+                            else:
+                                logger.error(f"❌ Could not upload experience image {idx}")
+                        except Exception as e:
+                            logger.error(f"❌ Error sending experience image {idx}: {e}")
+                elif not pdf_path:
+                    logger.warning("❌ No experience images or PDF")
+                    await whatsapp_client.send_text_message(
+                        from_number,
+                        "⚠️ Lo siento, las imágenes no están disponibles en este momento. Por favor escribe 'experiencias' y te envío la información por texto."
+                    )
+
+                response_text = response["text"]
+            elif isinstance(response, dict) and response.get("type") == "package_pdf":
+                logger.info(f"Sending package images (triggered by image message): {response.get('pdf_name')}")
+
+                await whatsapp_client.send_text_message(from_number, response["text"])
+
+                from app.utils.media_handler import get_pack_images
+                image_name = response.get("pdf_name", "pack_romantico.jpg")
+                pack_name = image_name.replace(".jpg", "").replace(".pdf", "")
+                image_paths = get_pack_images(pack_name)
+
+                if image_paths:
+                    for idx, image_path in enumerate(image_paths, 1):
+                        try:
+                            logger.info(f"Uploading pack image {idx}/{len(image_paths)}: {image_path}")
+                            media_id = await whatsapp_client.upload_media(image_path, mime_type="image/jpeg")
+
+                            if media_id:
+                                caption = "📦 Información completa del pack" if idx == 1 else None
+                                await whatsapp_client.send_image_message(
+                                    to=from_number,
+                                    media_id=media_id,
+                                    caption=caption
+                                )
+                                logger.info(f"✅ Pack image {idx} sent successfully")
+                            else:
+                                logger.error(f"❌ Could not upload pack image {idx}")
+                        except Exception as e:
+                            logger.error(f"❌ Error sending pack image {idx}: {e}")
+                else:
+                    logger.warning(f"❌ No pack images found for: {pack_name}")
+                    await whatsapp_client.send_text_message(
+                        from_number,
+                        "⚠️ Lo siento, las imágenes no están disponibles en este momento. El Capitán Tomás te contactará con la información."
+                    )
+
+                response_text = response["text"]
+            elif isinstance(response, dict) and response.get("type") == "image_with_text":
+                logger.info("Sending image with text response (triggered by image message)")
+
+                image_path = response.get("image_path")
+                text = response.get("text")
+                caption = response.get("caption")
+
+                if image_path and os.path.exists(image_path):
+                    try:
+                        logger.info(f"Uploading image: {image_path}")
+                        media_id = await whatsapp_client.upload_media(image_path, mime_type="image/jpeg")
+
+                        if media_id:
+                            await whatsapp_client.send_image_message(
+                                to=from_number,
+                                media_id=media_id,
+                                caption=caption
+                            )
+                            logger.info("✅ Image sent successfully")
+                        else:
+                            logger.error("❌ Could not upload image")
+                    except Exception as e:
+                        logger.error(f"❌ Error sending image: {e}")
+
+                await whatsapp_client.send_text_message(from_number, text)
+
+                response_text = text
             elif isinstance(response, dict) and response.get("type") == "accommodations":
                 logger.info("Sending accommodations response with images (triggered by image message)")
                 
@@ -1933,11 +2048,126 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                         logger.error(f"❌ Error sending PDF: {e}")
                 
                 response_text = response["text"]
+            elif isinstance(response, dict) and response.get("type") == "experiences_pdf":
+                logger.info("Sending experiences response (PDF opcional + imágenes) (triggered by audio message)")
+
+                await whatsapp_client.send_text_message(from_number, response["text"])
+
+                from app.utils.media_handler import (
+                    get_experiences_delivery_items,
+                    get_experiences_pdf_path,
+                    guess_image_mime,
+                )
+
+                pdf_path = get_experiences_pdf_path()
+                if pdf_path:
+                    try:
+                        media_id_pdf = await whatsapp_client.upload_media(pdf_path, mime_type="application/pdf")
+                        if media_id_pdf:
+                            await whatsapp_client.send_document_message(
+                                to=from_number,
+                                media_id=media_id_pdf,
+                                filename="Experiencias_Pucon_HotBoat.pdf",
+                                caption="📄 Resumen PDF — Rafting, Cabalgata y Navegación",
+                            )
+                            logger.info("✅ Experiences PDF sent")
+                    except Exception as e:
+                        logger.error(f"❌ Error sending experiences PDF: {e}")
+
+                delivery = get_experiences_delivery_items()
+                if delivery:
+                    for idx, (image_path, caption) in enumerate(delivery, 1):
+                        try:
+                            mime = guess_image_mime(image_path)
+                            logger.info(f"Uploading experience image {idx}/{len(delivery)}: {image_path} ({mime})")
+                            media_id = await whatsapp_client.upload_media(image_path, mime_type=mime)
+                            if media_id:
+                                await whatsapp_client.send_image_message(
+                                    to=from_number,
+                                    media_id=media_id,
+                                    caption=caption,
+                                )
+                                logger.info(f"✅ Experience image {idx} sent")
+                            else:
+                                logger.error(f"❌ Could not upload experience image {idx}")
+                        except Exception as e:
+                            logger.error(f"❌ Error sending experience image {idx}: {e}")
+                elif not pdf_path:
+                    logger.warning("❌ No experience images or PDF")
+                    await whatsapp_client.send_text_message(
+                        from_number,
+                        "⚠️ Lo siento, las imágenes no están disponibles en este momento. Por favor escribe 'experiencias' y te envío la información por texto."
+                    )
+
+                response_text = response["text"]
+            elif isinstance(response, dict) and response.get("type") == "package_pdf":
+                logger.info(f"Sending package images (triggered by audio message): {response.get('pdf_name')}")
+
+                await whatsapp_client.send_text_message(from_number, response["text"])
+
+                from app.utils.media_handler import get_pack_images
+                image_name = response.get("pdf_name", "pack_romantico.jpg")
+                pack_name = image_name.replace(".jpg", "").replace(".pdf", "")
+                image_paths = get_pack_images(pack_name)
+
+                if image_paths:
+                    for idx, image_path in enumerate(image_paths, 1):
+                        try:
+                            logger.info(f"Uploading pack image {idx}/{len(image_paths)}: {image_path}")
+                            media_id = await whatsapp_client.upload_media(image_path, mime_type="image/jpeg")
+
+                            if media_id:
+                                caption = "📦 Información completa del pack" if idx == 1 else None
+                                await whatsapp_client.send_image_message(
+                                    to=from_number,
+                                    media_id=media_id,
+                                    caption=caption
+                                )
+                                logger.info(f"✅ Pack image {idx} sent successfully")
+                            else:
+                                logger.error(f"❌ Could not upload pack image {idx}")
+                        except Exception as e:
+                            logger.error(f"❌ Error sending pack image {idx}: {e}")
+                else:
+                    logger.warning(f"❌ No pack images found for: {pack_name}")
+                    await whatsapp_client.send_text_message(
+                        from_number,
+                        "⚠️ Lo siento, las imágenes no están disponibles en este momento. El Capitán Tomás te contactará con la información."
+                    )
+
+                response_text = response["text"]
+            elif isinstance(response, dict) and response.get("type") == "image_with_text":
+                logger.info("Sending image with text response (triggered by audio message)")
+
+                image_path = response.get("image_path")
+                text = response.get("text")
+                caption = response.get("caption")
+
+                if image_path and os.path.exists(image_path):
+                    try:
+                        logger.info(f"Uploading image: {image_path}")
+                        media_id = await whatsapp_client.upload_media(image_path, mime_type="image/jpeg")
+
+                        if media_id:
+                            await whatsapp_client.send_image_message(
+                                to=from_number,
+                                media_id=media_id,
+                                caption=caption
+                            )
+                            logger.info("✅ Image sent successfully")
+                        else:
+                            logger.error("❌ Could not upload image")
+                    except Exception as e:
+                        logger.error(f"❌ Error sending image: {e}")
+
+                await whatsapp_client.send_text_message(from_number, text)
+
+                response_text = text
             elif isinstance(response, dict) and response.get("type") == "accommodations":
                 logger.info("Sending accommodations response with images (triggered by audio message)")
-                
+
                 await whatsapp_client.send_text_message(from_number, response["text"])
-                
+
                 import asyncio
                 for item in response["images"]:
                     if item["type"] == "text":
