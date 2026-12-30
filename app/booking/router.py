@@ -619,6 +619,34 @@ async def create_booking_endpoint(request: CreateBookingRequest):
         if not (2 <= n <= 7):
             raise HTTPException(status_code=400, detail="Capacidad: 2-7 personas (adultos + niños)")
 
+        # Anticipación mínima: el calendario del front ya oculta los horarios
+        # muy próximos (AvailabilityChecker.get_available_slots), pero este
+        # endpoint no validaba nada por su cuenta — alguien podía mandar
+        # cualquier booking_date/booking_time directamente a la API y crear
+        # una reserva para dentro de minutos. Mismo mínimo configurable que
+        # usa el bot de WhatsApp (operator_settings.get_min_advance_hours).
+        try:
+            from datetime import date as _date, time as _dtime
+            from app.bot.cart import is_reservation_too_soon
+            from app.booking.operator_settings import get_min_advance_hours
+            bh, bm = (request.booking_time.split(":") + ["0", "0"])[:2]
+            booking_dt = datetime.combine(
+                _date.fromisoformat(request.booking_date[:10]),
+                _dtime(int(bh), int(bm)),
+                tzinfo=CHILE_TZ,
+            )
+            too_soon, hours_ahead = is_reservation_too_soon(booking_dt)
+            if too_soon:
+                min_hours = int(get_min_advance_hours())
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Las reservas requieren un mínimo de {min_hours} horas de anticipación",
+                )
+        except HTTPException:
+            raise
+        except Exception as _adve:
+            logger.warning(f"min-advance validation at create-booking failed, allowing: {_adve}")
+
         # Precio dinámico: SIEMPRE recalculado en el servidor (nunca se confía en lo
         # que haya mostrado el frontend) — mismo cálculo que /api/booking/dynamic-price,
         # así lo que ve el cliente y lo que se le cobra son consistentes.

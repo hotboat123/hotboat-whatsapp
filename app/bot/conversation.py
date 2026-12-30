@@ -2710,14 +2710,16 @@ Escribe el número que prefieras 🚤"""
             
             too_soon, hours_ahead = is_reservation_too_soon(reservation_datetime, now)
             if too_soon:
-                logger.info(f"Reservation too soon: {hours_ahead:.1f} hours ahead (minimum 4 hours required)")
+                from app.booking.operator_settings import get_min_advance_hours
+                min_hours = int(get_min_advance_hours())
+                logger.info(f"Reservation too soon: {hours_ahead:.1f} hours ahead (minimum {min_hours} hours required)")
                 return f"""⏰ *Lo siento, grumete*
 
-Las reservas deben hacerse con un mínimo de *4 horas de anticipación*.
+Las reservas deben hacerse con un mínimo de *{min_hours} horas de anticipación*.
 
 Tu horario solicitado es en {hours_ahead:.1f} horas, necesitas reservar para más adelante.
 
-Por favor, elige un horario con al menos 4 horas de anticipación 🚤"""
+Por favor, elige un horario con al menos {min_hours} horas de anticipación 🚤"""
             
             # Create reservation item
             reservation_item = self.cart_manager.create_reservation_item(
@@ -3213,7 +3215,8 @@ Por favor, elige un horario con al menos 4 horas de anticipación 🚤"""
             now = datetime.now(CHILE_TZ)
             too_soon, hours_ahead = is_reservation_too_soon(reservation_datetime, now)
             if too_soon:
-                return get_text("time_too_soon", language)
+                from app.booking.operator_settings import get_min_advance_hours
+                return get_text("time_too_soon", language).format(hours=int(get_min_advance_hours()))
         except Exception as exc:
             logger.warning(f"Error validating reservation datetime: {exc}")
             return get_text("time_invalid_format", language)

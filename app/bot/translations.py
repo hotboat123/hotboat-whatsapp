@@ -1594,9 +1594,9 @@ Obrigado por escolher HotBoat! 🚤🌊"""
     },
 
     "time_too_soon": {
-        "es": "Necesitamos al menos 4 horas de anticipación. ¿Puedes elegir un horario más adelante?",
-        "en": "We need at least 4 hours in advance. Can you choose a later time?",
-        "pt": "Precisamos de pelo menos 4 horas de antecedência. Pode escolher um horário mais tarde?"
+        "es": "Necesitamos al menos {hours} horas de anticipación. ¿Puedes elegir un horario más adelante?",
+        "en": "We need at least {hours} hours in advance. Can you choose a later time?",
+        "pt": "Precisamos de pelo menos {hours} horas de antecedência. Pode escolher um horário mais tarde?"
     },
 
     "time_invalid_format": {

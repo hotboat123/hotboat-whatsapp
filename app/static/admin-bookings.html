@@ -1291,6 +1291,19 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
         </div>
       </div>
 
+      <!-- ── Anticipación mínima ──────────────────────────────────────── -->
+      <div class="chart-wrap" style="margin-bottom:1rem">
+        <div class="chart-title">⏰ Anticipación mínima para reservar</div>
+        <p style="color:var(--muted);font-size:.83rem;margin-bottom:1rem;line-height:1.6">
+          Horas mínimas entre el momento en que alguien reserva y la hora del paseo. Aplica tanto en la web de reservas como en el bot de WhatsApp.
+        </p>
+        <div style="display:flex;gap:.5rem;align-items:center">
+          <input type="number" id="min-adv-input" min="0" step="0.5" style="background:var(--bg);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.35rem .6rem;font-size:.85rem;width:90px">
+          <span style="color:var(--muted);font-size:.85rem">horas</span>
+          <button onclick="saveMinAdvanceHours()" style="background:var(--gold);color:#000;border:none;border-radius:8px;padding:.35rem .8rem;font-size:.82rem;cursor:pointer;font-weight:600">Guardar</button>
+        </div>
+      </div>
+
       <!-- ── Urgency Mode ─────────────────────────────────────────────── -->
       <div class="chart-wrap" style="margin-bottom:1rem">
         <div class="chart-title">⚡ Modo Genera Urgencia</div>
@@ -9006,6 +9019,16 @@ async function saveOpHours(){
   }catch(e){ showToast('Error: '+e.message); }
 }
 
+async function saveMinAdvanceHours(){
+  const inp = document.getElementById('min-adv-input');
+  const hours = inp ? +inp.value : NaN;
+  if(isNaN(hours) || hours < 0){ showToast('Ingresa un número válido de horas'); return; }
+  try{
+    await api('/api/admin/min-advance-hours',{method:'PUT',body:JSON.stringify({hours})});
+    showToast('Anticipación mínima guardada ✅');
+  }catch(e){ showToast('Error: '+e.message); }
+}
+
 let _pricesConfig = {2:76990,3:59990,4:48990,5:42990,6:36990,7:33990};
 const CHILD_DISCOUNT_PER_CHILD = 10000; // mirror app/booking/db.py CHILD_DISCOUNT_PER_CHILD
 
@@ -9046,10 +9069,11 @@ function getPriceForPersons(n){ return _pricesConfig[n] || _pricesConfig[String(
 
 async function loadSettings(){
   try{
-    const [d, ms, oh] = await Promise.all([
+    const [d, ms, oh, minAdv] = await Promise.all([
       api('/api/admin/settings'),
       api('/api/admin/menu-settings'),
       api('/api/admin/operating-hours'),
+      api('/api/admin/min-advance-hours'),
     ]);
     loadPricesConfig();
     const cb = document.getElementById('urgency-toggle');
@@ -9059,6 +9083,9 @@ async function loadSettings(){
     loadTrackedLinks();
     // Operating hours
     if(oh && oh.hours){ _opHours = oh.hours; renderOpHours(); }
+    // Minimum advance booking window
+    const minAdvInp = document.getElementById('min-adv-input');
+    if(minAdvInp && minAdv && minAdv.hours !== undefined){ minAdvInp.value = minAdv.hours; }
     // Menu visibility toggles
     const msExp  = document.getElementById('ms-experiencias');
     const msAloj = document.getElementById('ms-alojamientos');

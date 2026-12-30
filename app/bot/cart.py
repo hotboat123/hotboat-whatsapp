@@ -15,13 +15,16 @@ CHILE_TZ = ZoneInfo("America/Santiago")
 
 logger = logging.getLogger(__name__)
 
-# Minimum lead time required before a reservation's start time. Shared by
-# every place that parses a date/time from free text — conversation.py's
-# scripted chain had this threshold and its hours-ahead arithmetic
-# copy-pasted independently in 4 separate spots (found 2026-12 while
-# consolidating this for the agentic tool-calling path, see
-# app/bot/ai_tools.py's add_reservation_to_cart) — now there is exactly one
-# source of truth instead of 4 copies that could silently drift apart.
+# Fallback lead time (hours) if the "min_advance_hours" admin setting can't
+# be read. The real, configurable value is app.booking.operator_settings
+# .get_min_advance_hours() — kept here too so callers that just want the
+# fallback number (e.g. for a static docstring/message) don't need to import
+# operator_settings. Shared by every place that parses a date/time from free
+# text — conversation.py's scripted chain had this threshold and its
+# hours-ahead arithmetic copy-pasted independently in 4 separate spots
+# (found 2026-12 while consolidating this for the agentic tool-calling path,
+# see app/bot/ai_tools.py's add_reservation_to_cart) — now there is exactly
+# one source of truth instead of 4 copies that could silently drift apart.
 MIN_ADVANCE_HOURS = 4
 
 
@@ -36,9 +39,15 @@ def hours_until_reservation(reservation_datetime: datetime, now: Optional[dateti
 
 def is_reservation_too_soon(reservation_datetime: datetime, now: Optional[datetime] = None) -> tuple:
     """(too_soon: bool, hours_ahead: float). too_soon is True when the
-    reservation starts less than MIN_ADVANCE_HOURS from `now`."""
+    reservation starts less than the configured minimum-advance setting
+    (operator_settings.get_min_advance_hours(), admin-editable) from `now`."""
+    try:
+        from app.booking.operator_settings import get_min_advance_hours
+        min_advance_hours = get_min_advance_hours()
+    except Exception:
+        min_advance_hours = MIN_ADVANCE_HOURS
     hours_ahead = hours_until_reservation(reservation_datetime, now)
-    return hours_ahead < MIN_ADVANCE_HOURS, hours_ahead
+    return hours_ahead < min_advance_hours, hours_ahead
 
 _CART_LABELS = {
     "es": {

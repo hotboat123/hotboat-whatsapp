@@ -261,11 +261,13 @@ class AvailabilityChecker:
                 vacation_dates = set()
             db_operating_hours = None
             day_schedule_hours: dict = {}
+            min_advance_hours = 4.0
             try:
                 from app.booking.operator_settings import (
                     get_vacation_days,
                     get_operating_hours,
                     get_day_schedule_hours_map,
+                    get_min_advance_hours,
                 )
             except Exception as ie:
                 logger.error("operator_settings import failed: %s", ie, exc_info=True)
@@ -288,10 +290,19 @@ class AvailabilityChecker:
                     )
                 except Exception as e:
                     logger.warning("get_day_schedule_hours_map failed (continuing): %s", e, exc_info=True)
+                try:
+                    min_advance_hours = get_min_advance_hours()
+                except Exception as e:
+                    logger.warning("get_min_advance_hours failed (continuing): %s", e, exc_info=True)
 
             # If settings failed to load, fall back to static config (hour ints)
             if db_operating_hours is None:
                 db_operating_hours = list(self.config.operating_hours)
+
+            # Same cutoff for every slot in this call — computed once rather than
+            # re-evaluating datetime.now() per slot, so slots don't flip in/out
+            # mid-loop as the wall clock ticks over a slot's exact minute.
+            min_advance_cutoff = datetime.now(CHILE_TZ) + timedelta(hours=min_advance_hours)
 
             # Group raw available slots by date
             by_date: dict = {}
@@ -316,8 +327,11 @@ class AvailabilityChecker:
                 )
                 
                 for slot_datetime in date_slots:
-                    # Skip if in the past
-                    if slot_datetime < datetime.now(CHILE_TZ):
+                    # Skip past slots and slots inside the configured
+                    # minimum-advance window (admin-editable, see
+                    # operator_settings.get_min_advance_hours) — applies to
+                    # every booking channel (web and WhatsApp alike).
+                    if slot_datetime < min_advance_cutoff:
                         continue
                     
                     # Calculate slot range with buffer (duración del día del slot)

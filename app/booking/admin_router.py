@@ -1700,6 +1700,34 @@ async def update_op_hours(body: OperatingHoursRequest, x_admin_key: str = Header
     return {"ok": True, "hours": get_operating_hours()}
 
 
+# ── Minimum advance booking ──────────────────────────────────────────────────
+
+@admin_router.get("/api/admin/min-advance-hours")
+async def get_min_advance_hours_endpoint(x_admin_key: str = Header("")):
+    _check_auth(x_admin_key)
+    from app.booking.operator_settings import get_min_advance_hours
+    return {"hours": get_min_advance_hours()}
+
+
+class MinAdvanceHoursRequest(BaseModel):
+    hours: float
+
+
+@admin_router.put("/api/admin/min-advance-hours")
+async def update_min_advance_hours_endpoint(body: MinAdvanceHoursRequest, x_admin_key: str = Header("")):
+    _check_auth(x_admin_key)
+    if body.hours < 0:
+        raise HTTPException(status_code=400, detail="Las horas de anticipación no pueden ser negativas")
+    from app.booking.operator_settings import set_min_advance_hours, get_min_advance_hours
+    set_min_advance_hours(body.hours)
+    try:
+        from app.booking import router as _booking_router
+        _booking_router._avail_cache.clear()
+    except Exception:
+        pass
+    return {"ok": True, "hours": get_min_advance_hours()}
+
+
 # ── Schedule types & urgency modes (calendar day profiles) ─────────────────────
 # Both are simple JSON lists persisted in the generic settings KV store. The admin
 # calendar lets you assign one of these profiles to specific days.

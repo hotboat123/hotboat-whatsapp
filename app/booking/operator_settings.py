@@ -1100,6 +1100,25 @@ def get_operating_hours_as_ints() -> list:
     return result
 
 
+MIN_ADVANCE_HOURS_DEFAULT = 4.0
+
+
+def get_min_advance_hours() -> float:
+    """Minimum lead time (hours) required before a reservation's start time.
+    Applies to every booking channel (web and WhatsApp)."""
+    raw = get_setting("min_advance_hours", "")
+    if raw:
+        try:
+            return float(raw)
+        except ValueError:
+            pass
+    return MIN_ADVANCE_HOURS_DEFAULT
+
+
+def set_min_advance_hours(hours: float) -> bool:
+    return set_setting("min_advance_hours", str(float(hours)))
+
+
 def get_schedule_types() -> list:
     """Return the saved schedule-type profiles: [{id, name, hours:[HH:MM]}]."""
     raw = get_setting("schedule_types", "")

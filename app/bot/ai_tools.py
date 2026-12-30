@@ -27,7 +27,7 @@ import logging
 from datetime import datetime
 from typing import Optional
 
-from app.bot.cart import CHILE_TZ, MIN_ADVANCE_HOURS, is_reservation_too_soon
+from app.bot.cart import CHILE_TZ, is_reservation_too_soon
 
 logger = logging.getLogger(__name__)
 
@@ -230,9 +230,10 @@ async def _add_reservation_to_cart(cm, phone_number: str, contact_name: str, arg
 
     too_soon, hours_ahead = is_reservation_too_soon(reservation_datetime)
     if too_soon:
+        from app.booking.operator_settings import get_min_advance_hours
         return (
             f"Error: ese horario es en {hours_ahead:.1f} horas. Las reservas requieren un mínimo de "
-            f"{MIN_ADVANCE_HOURS} horas de anticipación — pide al cliente otro horario más adelante."
+            f"{get_min_advance_hours():.0f} horas de anticipación — pide al cliente otro horario más adelante."
         )
 
     date_human = f"{day} de {_SPANISH_MONTHS[month - 1]} {year}"
