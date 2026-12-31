@@ -628,7 +628,13 @@ async def submit_tabla(booking_ref: str, payload: TablaPayload):
                 cur.execute(f"SELECT extras_json FROM all_appointments WHERE id=%s", (apt_id,))
                 _row = cur.fetchone()
                 current_extras = _normalize_extras_to_dict(_row[0]) if _row else {}
-                current_extras = {k: v for k, v in current_extras.items() if not k.startswith('tabla__')}
+                # Also drop the generic pre-selection key ('tabla_de_picoteo', added
+                # before ingredients were chosen — e.g. via the admin's "Agregar
+                # Tabla (sin elegir aún)" button, or bought as a plain extra at web
+                # checkout) — otherwise it survives alongside the newly-resolved
+                # tabla__<type> key and the tabla gets counted twice in the total.
+                current_extras = {k: v for k, v in current_extras.items()
+                                   if not k.startswith('tabla__') and k != 'tabla_de_picoteo'}
                 current_extras[tabla_key] = tabla_val
                 cur.execute(
                     "UPDATE all_appointments SET extras_json = %s::jsonb WHERE id = %s",

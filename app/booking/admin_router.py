@@ -136,7 +136,11 @@ def write_tabla_extra(cur, apt_id: int, tabla_type: str, elige_1, elige_2, elige
     cur.execute(f"SELECT extras_json FROM {TABLE} WHERE id=%s", (apt_id,))
     row = cur.fetchone()
     current = _normalize_extras_to_dict(row[0]) if row else {}
-    current = {k: v for k, v in current.items() if not k.startswith('tabla__')}
+    # Also drop the generic pre-selection key ('tabla_de_picoteo', added before
+    # the client/admin picked ingredients) — otherwise it survives alongside
+    # the newly-resolved tabla__<type> key and the tabla gets counted twice.
+    current = {k: v for k, v in current.items()
+               if not k.startswith('tabla__') and k != 'tabla_de_picoteo'}
     current[tabla_key] = tabla_val
     cur.execute(
         f"UPDATE {TABLE} SET extras_json=%s::jsonb WHERE id=%s",

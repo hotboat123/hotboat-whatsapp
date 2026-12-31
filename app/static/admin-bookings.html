@@ -7747,6 +7747,11 @@ async function openModal(id){
                    border-radius:8px;padding:.35rem .8rem;font-size:.78rem;cursor:pointer;font-weight:600">
             🍽 Agregar Tabla
           </button>
+          <button type="button" onclick="addTablaPending()" title="Agrega la tabla ya cobrada; el cliente elige los ingredientes después con el link de al lado"
+            style="background:rgba(253,126,20,.05);color:#fd7e14;border:1px dashed rgba(253,126,20,.35);
+                   border-radius:8px;padding:.35rem .8rem;font-size:.78rem;cursor:pointer;font-weight:600">
+            🧺 Agregar Tabla (sin elegir aún)
+          </button>
           <button type="button" onclick="copyTablaLink(document.getElementById('_bref_val').value)"
             id="btn-copy-tabla-link"
             style="background:rgba(74,158,255,.1);color:var(--blue);border:1px solid rgba(74,158,255,.25);
@@ -8212,6 +8217,14 @@ async function _ensureLiveTablaCatalog(){
 
 let _tablaModalCatalog = TABLA_CATALOG;
 async function openTablaModal(editIdx){
+  // Adding fresh (no editIdx) while a tabla already exists on this reservation
+  // (e.g. the pending 'tabla_de_picoteo' from "Agregar Tabla (sin elegir aún)")
+  // edits that same item in place instead of pushing a second tabla — two
+  // tabla entries would both get saved and double-count the price.
+  if(editIdx == null){
+    const pendingIdx = _extrasItems.findIndex(it => _isTablaCatalogKey(it.key));
+    if(pendingIdx !== -1) editIdx = pendingIdx;
+  }
   _tablaEditIdx = editIdx ?? null;
   const existing = editIdx != null ? _extrasItems[editIdx] : null;
   const selType = existing?.tabla_type || null;
@@ -8294,6 +8307,27 @@ function saveTablaConfig(){
 
 function closeTablaModal(){
   document.getElementById('tabla-modal').style.display='none';
+}
+
+// Agrega la tabla ya cobrada pero SIN ingredientes elegidos todavía — el
+// cliente los elige después con el link de /tabla/{ref} (botón de al lado).
+// Usa a propósito la misma key genérica 'tabla_de_picoteo' que ya reconocen
+// _booking_paid_tabla/_has_tabla_extra en el backend: el consumo de stock
+// (cada ~15 min) ve que la tabla está pagada pero sin tabla_selections,
+// NO descuenta nada y avisa en vez de marcarla como resuelta — una vez que
+// el cliente complete el link (o el admin edite ingredientes manualmente),
+// el descuento real ocurre normalmente. No tocar sin revisar
+// stock_router._consume_booking_extras / _check_missing_tabla_selection.
+function addTablaPending(){
+  if(_extrasItems.some(it => _isTablaCatalogKey(it.key))){
+    showToast('Ya hay una tabla agregada en esta reserva');
+    return;
+  }
+  const price = (EXTRAS_CATALOG||[]).find(e=>e.key==='tabla_de_picoteo')?.price
+    ?? (EXTRAS_CATALOG||[]).find(e=>(e.key||'').startsWith('tabla'))?.price ?? 25000;
+  _extrasItems.push({key:'tabla_de_picoteo', name:'🧺 Tabla de picoteo', qty:1, unit_price:price, unit_cost:0});
+  renderExtrasEditor();
+  showToast('Tabla agregada — comparte el link para que el cliente elija los ingredientes');
 }
 
 async function sendFirmasSummary(bookingRef){
