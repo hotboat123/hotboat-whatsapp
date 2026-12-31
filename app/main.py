@@ -2077,13 +2077,15 @@ async def get_my_custom_quick_replies(http_request: Request):
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT id, label, message FROM custom_quick_replies
+                SELECT id, label, message, pdf_filename FROM custom_quick_replies
                 WHERE admin_user_name = %s ORDER BY sort_order, id
             """, (admin_user_name,))
             rows = cur.fetchall()
     if not rows:
         return {"use_custom": False, "replies": []}
-    return {"use_custom": True, "replies": [{"id": r[0], "label": r[1], "message": r[2]} for r in rows]}
+    return {"use_custom": True, "replies": [
+        {"id": r[0], "label": r[1], "message": r[2], "has_pdf": bool(r[3])} for r in rows
+    ]}
 
 
 class CustomQuickReplySend(BaseModel):
@@ -2100,13 +2102,13 @@ async def send_custom_quick_reply(phone_number: str, body: CustomQuickReplySend,
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT message, marks_csat_sent FROM custom_quick_replies WHERE id = %s AND admin_user_name = %s",
+                "SELECT message, marks_csat_sent, pdf_filename, pdf_caption FROM custom_quick_replies WHERE id = %s AND admin_user_name = %s",
                 (body.id, admin_user_name),
             )
             row = cur.fetchone()
     if not row:
         raise HTTPException(404, "Respuesta rápida no encontrada")
-    message, marks_csat_sent = row
+    message, marks_csat_sent, pdf_filename, pdf_caption = row
 
     lead = await get_or_create_lead(phone_number)
     customer_name = lead.get('customer_name', phone_number)
@@ -2131,6 +2133,30 @@ async def send_custom_quick_reply(phone_number: str, body: CustomQuickReplySend,
         conversation["messages"].append({"role": "assistant", "content": out,
                                          "timestamp": datetime.now(CHILE_TZ).isoformat()})
         sent.append(out)
+
+    if pdf_filename:
+        if sent:
+            await asyncio.sleep(1.5)
+        from app.utils.media_handler import get_package_pdf_path
+        pdf_path = get_package_pdf_path(pdf_filename)
+        if pdf_path:
+            try:
+                media_id = await whatsapp_client.upload_media(pdf_path, mime_type="application/pdf")
+                if media_id:
+                    await whatsapp_client.send_document_message(
+                        to=phone_number, media_id=media_id,
+                        filename=pdf_filename, caption=pdf_caption or None,
+                    )
+                    note = f"📄 {pdf_caption or pdf_filename}"
+                    await save_conversation(phone_number=phone_number, customer_name=customer_name,
+                                            message_text="", response_text=note,
+                                            message_type="document", direction="outgoing")
+                    conversation["messages"].append({"role": "assistant", "content": note,
+                                                     "timestamp": datetime.now(CHILE_TZ).isoformat()})
+                    sent.append(note)
+            except Exception as e:
+                logger.error(f"Error sending quick-reply PDF '{pdf_filename}' to {phone_number}: {e}")
+
     conversation["last_interaction"] = datetime.now(CHILE_TZ).isoformat()
 
     if marks_csat_sent:

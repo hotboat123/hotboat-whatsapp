@@ -2789,7 +2789,7 @@ function renderQuickReplyButtons() {
             return;
         }
         container.innerHTML = _qrCustom.map(b =>
-            `<button type="button" class="quick-reply-btn" onclick="sendCustomQuickReply(${b.id})" title="${b.message}">${b.label}</button>`
+            `<button type="button" class="quick-reply-btn" onclick="sendCustomQuickReply(${b.id})" title="${b.message || (b.has_pdf ? '📄 Envía un PDF' : '')}">${b.label}</button>`
         ).join('');
         return;
     }

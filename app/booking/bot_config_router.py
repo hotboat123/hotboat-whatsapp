@@ -232,6 +232,18 @@ def _ensure_tables():
                     ALTER TABLE custom_quick_replies
                     ADD COLUMN IF NOT EXISTS marks_csat_sent BOOLEAN NOT NULL DEFAULT FALSE
                 """)
+                # message is historically NOT NULL — a PDF-only quick reply (no
+                # text) still needs an empty string to satisfy it; relax the
+                # constraint instead so '' doesn't have to be special-cased later.
+                cur.execute("""
+                    ALTER TABLE custom_quick_replies
+                    ALTER COLUMN message DROP NOT NULL
+                """)
+                cur.execute("""
+                    ALTER TABLE custom_quick_replies
+                    ADD COLUMN IF NOT EXISTS pdf_filename TEXT,
+                    ADD COLUMN IF NOT EXISTS pdf_caption TEXT
+                """)
                 conn.commit()
         logger.info("✅ bot_responses / bot_keywords / bot_ab_variants tables ready")
     except Exception as e:
@@ -362,15 +374,20 @@ async def get_quick_replies():
 
 class CustomQuickReplyCreate(BaseModel):
     label: str
-    message: str
+    message: str = ""
     admin_user_name: Optional[str] = None  # only honored for a full-access (sections=None) requester, to set up quick replies on behalf of another operator (e.g. Tom configuring Esteban's)
     marks_csat_sent: bool = False  # if true, sending this snippet also marks the 24h check-in survey as sent for that conversation (see send_custom_quick_reply in main.py), so the automatic scheduler doesn't send it again
+    pdf_filename: Optional[str] = None  # filename of a PDF already sitting in media/documents (see GET /available-pdfs) — sent as a WhatsApp document after the text, if any
+    pdf_caption: Optional[str] = None
 
 
 class CustomQuickReplyUpdate(BaseModel):
     label: Optional[str] = None
     message: Optional[str] = None
     marks_csat_sent: Optional[bool] = None
+    pdf_filename: Optional[str] = None
+    pdf_caption: Optional[str] = None
+    clear_pdf: bool = False  # explicit flag to remove an attached PDF (pdf_filename=None alone means "leave unchanged")
 
 
 def _resolve_target_user(x_admin_key: str, requested_target: Optional[str] = None):
@@ -404,13 +421,44 @@ async def list_custom_quick_replies(x_admin_key: str = Header(""), admin_user_na
     with _get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute("""
-                SELECT id, label, message, sort_order, marks_csat_sent FROM custom_quick_replies
+                SELECT id, label, message, sort_order, marks_csat_sent, pdf_filename, pdf_caption
+                FROM custom_quick_replies
                 WHERE admin_user_name = %s ORDER BY sort_order, id
             """, (admin_user_name,))
             rows = cur.fetchall()
     return {"replies": [
-        {"id": r[0], "label": r[1], "message": r[2], "sort_order": r[3], "marks_csat_sent": r[4]} for r in rows
+        {"id": r[0], "label": r[1], "message": r[2], "sort_order": r[3], "marks_csat_sent": r[4],
+         "pdf_filename": r[5], "pdf_caption": r[6]} for r in rows
     ]}
+
+
+def _validate_pdf_filename(pdf_filename: Optional[str]) -> Optional[str]:
+    """None/''  -> None (no attachment). Otherwise must match a real file in
+    media/documents (same directory get_package_pdf_path reads from) — this
+    is the one spot both the create and update endpoints route through, so a
+    quick reply can never end up pointing at a PDF that doesn't exist."""
+    pdf_filename = (pdf_filename or "").strip()
+    if not pdf_filename:
+        return None
+    from app.utils.media_handler import get_package_pdf_path
+    if not get_package_pdf_path(pdf_filename):
+        raise HTTPException(400, f"No existe el PDF '{pdf_filename}' en el sistema")
+    return pdf_filename
+
+
+@bot_config_router.get("/available-pdfs")
+async def list_available_pdfs(x_admin_key: str = Header("")):
+    """PDFs already sitting in media/documents — the pool a quick reply's
+    pdf_filename can point at. Adding a NEW PDF still requires a developer to
+    drop the file in there and deploy; this just lets the admin pick among
+    whatever already exists without typing a filename by hand."""
+    from app.utils.media_handler import DOCUMENTS_DIR
+    import os
+    try:
+        files = sorted(f for f in os.listdir(DOCUMENTS_DIR) if f.lower().endswith(".pdf"))
+    except Exception:
+        files = []
+    return {"files": files}
 
 
 @bot_config_router.post("/custom-quick-replies")
@@ -418,17 +466,20 @@ async def create_custom_quick_reply(body: CustomQuickReplyCreate, x_admin_key: s
     admin_user_name, _ = _resolve_target_user(x_admin_key, body.admin_user_name)
     label = body.label.strip()
     message = body.message.strip()
-    if not label or not message:
-        raise HTTPException(400, "label y message son requeridos")
+    pdf_filename = _validate_pdf_filename(body.pdf_filename)
+    if not label or (not message and not pdf_filename):
+        raise HTTPException(400, "Completa el label y el mensaje y/o adjunta un PDF")
+    pdf_caption = (body.pdf_caption or "").strip() or None
     with _get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT COALESCE(MAX(sort_order), -1) + 1 FROM custom_quick_replies WHERE admin_user_name = %s",
                         (admin_user_name,))
             next_order = cur.fetchone()[0]
             cur.execute("""
-                INSERT INTO custom_quick_replies (admin_user_name, label, message, sort_order, marks_csat_sent)
-                VALUES (%s, %s, %s, %s, %s) RETURNING id
-            """, (admin_user_name, label, message, next_order, body.marks_csat_sent))
+                INSERT INTO custom_quick_replies
+                    (admin_user_name, label, message, sort_order, marks_csat_sent, pdf_filename, pdf_caption)
+                VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
+            """, (admin_user_name, label, message, next_order, body.marks_csat_sent, pdf_filename, pdf_caption))
             new_id = cur.fetchone()[0]
         conn.commit()
     return {"id": new_id}
@@ -448,6 +499,12 @@ async def update_custom_quick_reply(reply_id: int, body: CustomQuickReplyUpdate,
         fields.append("message = %s"); values.append(body.message.strip())
     if body.marks_csat_sent is not None:
         fields.append("marks_csat_sent = %s"); values.append(body.marks_csat_sent)
+    if body.clear_pdf:
+        fields.append("pdf_filename = NULL"); fields.append("pdf_caption = NULL")
+    elif body.pdf_filename is not None:
+        fields.append("pdf_filename = %s"); values.append(_validate_pdf_filename(body.pdf_filename))
+        if body.pdf_caption is not None:
+            fields.append("pdf_caption = %s"); values.append(body.pdf_caption.strip() or None)
     if not fields:
         return {"ok": True}
     # A full-access admin (Tom) can edit any row by id; anyone else only their own.

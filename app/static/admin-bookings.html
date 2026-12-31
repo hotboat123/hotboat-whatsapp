@@ -825,6 +825,20 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
             <input id="qr-new-marks-csat" type="checkbox">
             🦜 Esta es la encuesta de cierre (24h) — no volver a enviarla automáticamente en esta conversación
           </label>
+          <div>
+            <label style="font-size:.75rem;color:var(--muted);display:block;margin-bottom:.25rem">📄 Adjuntar PDF (opcional)</label>
+            <select id="qr-new-pdf" onchange="document.getElementById('qr-new-pdf-caption-wrap').style.display = this.value ? '' : 'none'"
+              style="width:100%;max-width:100%;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.45rem .7rem;font-size:.85rem;outline:none;box-sizing:border-box">
+              <option value="">Ninguno</option>
+            </select>
+            <div id="qr-new-pdf-caption-wrap" style="display:none;margin-top:.4rem">
+              <input id="qr-new-pdf-caption" type="text" placeholder="Texto que acompaña el PDF (opcional)"
+                style="width:100%;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.4rem .65rem;font-size:.82rem;outline:none;box-sizing:border-box">
+            </div>
+            <p style="margin:.3rem 0 0;color:var(--muted);font-size:.72rem">
+              El PDF se manda como documento de WhatsApp, después del mensaje de texto (si hay). Puedes dejar el mensaje vacío para mandar solo el PDF.
+            </p>
+          </div>
           <button class="btn-primary" style="align-self:flex-start" onclick="addCustomQuickReply()">+ Agregar</button>
         </div>
       </div>
@@ -18535,10 +18549,30 @@ function _onQrUserSwitch(){
   loadCustomQuickReplies();
 }
 
+let _qrAvailablePdfs = null;  // cached list of filenames in media/documents, fetched once
+
+async function _loadQrAvailablePdfs(){
+  if(_qrAvailablePdfs) return _qrAvailablePdfs;
+  try {
+    const d = await api('/api/admin/bot/available-pdfs');
+    _qrAvailablePdfs = d.files || [];
+  } catch(e){ _qrAvailablePdfs = []; }
+  return _qrAvailablePdfs;
+}
+
+function _qrPdfOptionsHtml(selected){
+  return (_qrAvailablePdfs || []).map(f =>
+    `<option value="${escHtml(f)}" ${f === selected ? 'selected' : ''}>${escHtml(f)}</option>`
+  ).join('');
+}
+
 async function loadCustomQuickReplies(){
   const el = document.getElementById('quick-replies-list');
   if(!el) return;
   await _ensureQrUserSwitch();
+  await _loadQrAvailablePdfs();
+  const pdfSelNew = document.getElementById('qr-new-pdf');
+  if(pdfSelNew) pdfSelNew.innerHTML = '<option value="">Ninguno</option>' + _qrPdfOptionsHtml(null);
   el.innerHTML = '<div style="color:var(--muted);font-size:.82rem">Cargando...</div>';
   try {
     const d = await api(`/api/admin/bot/custom-quick-replies${_qrQS()}`);
@@ -18553,6 +18587,7 @@ async function loadCustomQuickReplies(){
           <div class="qr-view-${r.id}">
             <div style="font-weight:600;font-size:.88rem">${escHtml(r.label)}${r.marks_csat_sent ? ' <span style="font-weight:400;color:var(--muted);font-size:.75rem">🦜 encuesta de cierre</span>' : ''}</div>
             <div style="font-size:.78rem;color:var(--muted);margin-top:.15rem;white-space:pre-wrap">${escHtml(r.message)}</div>
+            ${r.pdf_filename ? `<div style="font-size:.76rem;color:var(--muted);margin-top:.2rem">📄 ${escHtml(r.pdf_filename)}${r.pdf_caption ? ' — ' + escHtml(r.pdf_caption) : ''}</div>` : ''}
           </div>
           <div class="qr-edit-${r.id}" style="display:none">
             <input id="qr-edit-label-${r.id}" type="text" value="${escHtml(r.label)}"
@@ -18563,6 +18598,12 @@ async function loadCustomQuickReplies(){
               <input id="qr-edit-marks-csat-${r.id}" type="checkbox" ${r.marks_csat_sent ? 'checked' : ''}>
               🦜 Es la encuesta de cierre (24h) — no enviarla de nuevo automáticamente
             </label>
+            <label style="font-size:.72rem;color:var(--muted);display:block;margin-top:.4rem">📄 PDF adjunto</label>
+            <select id="qr-edit-pdf-${r.id}" style="width:100%;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.35rem .6rem;font-size:.85rem;outline:none;box-sizing:border-box">
+              <option value="">Ninguno</option>${_qrPdfOptionsHtml(r.pdf_filename)}
+            </select>
+            <input id="qr-edit-pdf-caption-${r.id}" type="text" value="${escHtml(r.pdf_caption || '')}" placeholder="Texto que acompaña el PDF (opcional)"
+              style="width:100%;background:var(--input);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.35rem .6rem;font-size:.82rem;outline:none;box-sizing:border-box;margin-top:.35rem">
             <div style="display:flex;gap:.4rem;margin-top:.4rem">
               <button class="btn-primary" style="padding:.25rem .6rem;font-size:.78rem" onclick="saveCustomQuickReply(${r.id})">Guardar</button>
               <button style="background:none;border:1px solid var(--border);color:var(--text);border-radius:7px;padding:.25rem .6rem;font-size:.78rem;cursor:pointer" onclick="_toggleQrEdit(${r.id}, false)">Cancelar</button>
@@ -18589,9 +18630,14 @@ async function saveCustomQuickReply(id){
   const label = document.getElementById(`qr-edit-label-${id}`).value.trim();
   const message = document.getElementById(`qr-edit-message-${id}`).value.trim();
   const marks_csat_sent = document.getElementById(`qr-edit-marks-csat-${id}`).checked;
-  if(!label || !message){ showToast('Completa el texto del botón y el mensaje'); return; }
+  const pdf_filename = document.getElementById(`qr-edit-pdf-${id}`).value;
+  const pdf_caption = document.getElementById(`qr-edit-pdf-caption-${id}`).value.trim();
+  if(!label || (!message && !pdf_filename)){ showToast('Completa el texto del botón, y el mensaje y/o un PDF'); return; }
+  const body = {label, message, marks_csat_sent};
+  if(pdf_filename){ body.pdf_filename = pdf_filename; body.pdf_caption = pdf_caption; }
+  else { body.clear_pdf = true; }
   try {
-    await api(`/api/admin/bot/custom-quick-replies/${id}`, {method:'PUT', body: JSON.stringify({label, message, marks_csat_sent})});
+    await api(`/api/admin/bot/custom-quick-replies/${id}`, {method:'PUT', body: JSON.stringify(body)});
     loadCustomQuickReplies();
     showToast('✅ Guardado');
   } catch(e){ showToast('❌ '+e.message); }
@@ -18601,14 +18647,20 @@ async function addCustomQuickReply(){
   const label = document.getElementById('qr-new-label').value.trim();
   const message = document.getElementById('qr-new-message').value.trim();
   const marks_csat_sent = document.getElementById('qr-new-marks-csat').checked;
-  if(!label || !message){ showToast('Completa el texto del botón y el mensaje'); return; }
+  const pdf_filename = document.getElementById('qr-new-pdf').value;
+  const pdf_caption = document.getElementById('qr-new-pdf-caption').value.trim();
+  if(!label || (!message && !pdf_filename)){ showToast('Completa el texto del botón, y el mensaje y/o un PDF'); return; }
   const body = {label, message, marks_csat_sent};
+  if(pdf_filename){ body.pdf_filename = pdf_filename; body.pdf_caption = pdf_caption; }
   if(_qrTargetUser && _qrTargetUser !== _userName) body.admin_user_name = _qrTargetUser;
   try {
     await api('/api/admin/bot/custom-quick-replies', {method:'POST', body: JSON.stringify(body)});
     document.getElementById('qr-new-label').value = '';
     document.getElementById('qr-new-message').value = '';
     document.getElementById('qr-new-marks-csat').checked = false;
+    document.getElementById('qr-new-pdf').value = '';
+    document.getElementById('qr-new-pdf-caption').value = '';
+    document.getElementById('qr-new-pdf-caption-wrap').style.display = 'none';
     loadCustomQuickReplies();
     showToast('✅ Respuesta rápida agregada');
   } catch(e){ showToast('❌ '+e.message); }
