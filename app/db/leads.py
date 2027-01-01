@@ -599,7 +599,8 @@ async def get_conversation_history(
                         direction,
                         created_at,
                         message_id,
-                        outgoing_message_id
+                        outgoing_message_id,
+                        quoted_wamid
                     FROM whatsapp_conversations
                     WHERE phone_number = %s
                     {before_clause}
@@ -625,12 +626,19 @@ async def get_conversation_history(
                     timestamp = row[5]
                     row_message_id = row[6]
                     row_outgoing_message_id = row[7]
+                    row_quoted_wamid = row[8]
                     # message_id holds the INCOMING side's own wamid on a row with
                     # both message_text and response_text (normal bot auto-reply);
                     # on an admin/bot-only outgoing row (no message_text) it IS the
                     # outgoing wamid directly — see save_conversation/_resolve_quoted_message.
                     incoming_wamid = row_message_id if message_text else None
                     outgoing_wamid = row_outgoing_message_id or (row_message_id if not message_text else None)
+                    # quoted_wamid is set by whichever side actually replied-to
+                    # something on this row — the customer (message_text side)
+                    # or the admin sending a standalone reply (response_text-only
+                    # side, no message_text) — never both, see save_conversation.
+                    incoming_quoted_wamid = row_quoted_wamid if message_text else None
+                    outgoing_quoted_wamid = row_quoted_wamid if not message_text else None
 
                     # Convert UTC to Chilean timezone
                     if timestamp:
@@ -655,7 +663,8 @@ async def get_conversation_history(
                             "message_type": message_type,
                             "timestamp": timestamp,
                             "media_url": media_url,
-                            "wamid": row_message_id
+                            "wamid": row_message_id,
+                            "_quoted_wamid_raw": row_quoted_wamid
                         })
                     else:
                         # Add incoming message (from customer)
@@ -666,7 +675,8 @@ async def get_conversation_history(
                                 "direction": "incoming",
                                 "message_type": message_type,
                                 "timestamp": timestamp,
-                                "wamid": incoming_wamid
+                                "wamid": incoming_wamid,
+                                "_quoted_wamid_raw": incoming_quoted_wamid
                             })
 
                         # Add outgoing message (bot's response)
@@ -677,9 +687,38 @@ async def get_conversation_history(
                                 "direction": "outgoing",
                                 "message_type": message_type,
                                 "timestamp": timestamp,
-                                "wamid": outgoing_wamid
+                                "wamid": outgoing_wamid,
+                                "_quoted_wamid_raw": outgoing_quoted_wamid
                             })
-                
+
+                # Resolve each message's quoted_wamid (if any) to the quoted
+                # message's own text, so the panel can show a WhatsApp-style
+                # quoted preview — one extra query covering every quote on
+                # this page instead of one lookup per message.
+                quoted_ids = list({
+                    h["_quoted_wamid_raw"] for h in history if h.get("_quoted_wamid_raw")
+                })
+                quoted_preview_by_id = {}
+                if quoted_ids:
+                    cur.execute("""
+                        SELECT message_id, outgoing_message_id, message_text, response_text
+                        FROM whatsapp_conversations
+                        WHERE phone_number = %s
+                          AND (message_id = ANY(%s) OR outgoing_message_id = ANY(%s))
+                    """, (phone_number, quoted_ids, quoted_ids))
+                    for qrow in cur.fetchall():
+                        q_text = (qrow[2] or qrow[3] or "").strip()
+                        if not q_text:
+                            continue
+                        if qrow[0] in quoted_ids:
+                            quoted_preview_by_id[qrow[0]] = q_text[:300]
+                        if qrow[1] in quoted_ids:
+                            quoted_preview_by_id[qrow[1]] = q_text[:300]
+                for h in history:
+                    raw = h.pop("_quoted_wamid_raw", None)
+                    if raw and raw in quoted_preview_by_id:
+                        h["quoted_preview"] = quoted_preview_by_id[raw]
+
                 if return_has_more:
                     next_cursor = history[0]["timestamp"] if history else None
                     return history, has_more, next_cursor

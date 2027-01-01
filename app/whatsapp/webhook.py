@@ -1099,6 +1099,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
             # Resolve quoted/replied-to message text so the bot knows which
             # specific bot message the user is replying to.
             quoted_text = _resolve_quoted_message(message, conversation_manager, from_number)
+            quoted_id = (message.get("context") or {}).get("id")
             if quoted_text:
                 logger.info(f"↩️ Reply to quoted message: {quoted_text[:80]}")
 
@@ -1162,6 +1163,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                         message_id=message_id,
                         direction="incoming",
                         bot_variant=lead.get("bot_variant") if lead else None,
+                        quoted_wamid=quoted_id or None,
                     )
                     # Increment unread counter for incoming message
                     await increment_unread_count(from_number)
@@ -1460,6 +1462,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                             direction="incoming",
                             bot_variant=lead.get("bot_variant") if lead else None,
                             outgoing_message_id=_seq_wamid or None,
+                            quoted_wamid=(quoted_id if i == 0 else None) or None,
                         )
                     except Exception as e:
                         logger.warning(f"Could not save sequence message {i}: {e}")
@@ -1487,12 +1490,13 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                         direction="incoming",
                         bot_variant=lead.get("bot_variant") if lead else None,
                         outgoing_message_id=_bot_wamid or None,
+                        quoted_wamid=quoted_id or None,
                     )
                     # Increment unread counter for incoming message
                     await increment_unread_count(from_number)
                 except Exception as e:
                     logger.warning(f"Could not save conversation: {e}")
-        
+
         elif message_type == "interactive":
             # Handle button/list responses
             interactive = message.get("interactive", {})
@@ -1537,6 +1541,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
             # Resolve quoted/replied-to message text — same as the text handler
             # above, so replying to a bot message with an image also works.
             quoted_text = _resolve_quoted_message(message, conversation_manager, from_number)
+            quoted_id = (message.get("context") or {}).get("id")
             if quoted_text:
                 logger.info(f"↩️ Reply to quoted message (image): {quoted_text[:80]}")
             media_url = None
@@ -1630,6 +1635,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                             message_id=message_id,
                             direction="incoming",
                             bot_variant=lead.get("bot_variant") if lead else None,
+                            quoted_wamid=quoted_id or None,
                         )
                         # Increment unread counter for incoming image
                         await increment_unread_count(from_number)
@@ -1873,6 +1879,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                             response_text=msg,
                             message_type="image" if i == 0 else "text",
                             message_id=message_id if i == 0 else None,
+                            quoted_wamid=(quoted_id if i == 0 else None) or None,
                             direction="incoming",
                             bot_variant=lead.get("bot_variant") if lead else None,
                             outgoing_message_id=_seq_wamid or None,
@@ -1907,6 +1914,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                         direction="incoming",
                         bot_variant=lead.get("bot_variant") if lead else None,
                         outgoing_message_id=_bot_wamid or None,
+                        quoted_wamid=quoted_id or None,
                     )
                     # Increment unread counter for incoming image
                     await increment_unread_count(from_number)
@@ -1923,6 +1931,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
             # Resolve quoted/replied-to message text — same as the text handler
             # above, so replying to a bot message with a voice note also works.
             quoted_text = _resolve_quoted_message(message, conversation_manager, from_number)
+            quoted_id = (message.get("context") or {}).get("id")
             if quoted_text:
                 logger.info(f"↩️ Reply to quoted message (audio): {quoted_text[:80]}")
 
@@ -2031,6 +2040,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                             message_id=message_id,
                             direction="incoming",
                             bot_variant=lead.get("bot_variant") if lead else None,
+                            quoted_wamid=quoted_id or None,
                         )
                         # Increment unread counter for incoming audio
                         await increment_unread_count(from_number)
@@ -2277,6 +2287,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                             direction="incoming",
                             bot_variant=lead.get("bot_variant") if lead else None,
                             outgoing_message_id=_seq_wamid or None,
+                            quoted_wamid=(quoted_id if i == 0 else None) or None,
                         )
                     except Exception as e:
                         logger.warning(f"Could not save sequence message {i}: {e}")
@@ -2306,6 +2317,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                         direction="incoming",
                         bot_variant=lead.get("bot_variant") if lead else None,
                         outgoing_message_id=_bot_wamid or None,
+                        quoted_wamid=quoted_id or None,
                     )
                     # Increment unread counter for incoming audio
                     await increment_unread_count(from_number)

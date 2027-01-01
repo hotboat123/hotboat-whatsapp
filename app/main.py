@@ -2884,6 +2884,7 @@ async def send_custom_message(request: SendMessageRequest, http_request: Request
                 message_id=message_id or None,
                 direction='outgoing',
                 bot_variant=sender_variant_key or (lead.get('bot_variant') if lead else None),
+                quoted_wamid=request.reply_to_wamid or None,
             )
         except Exception as db_error:
             logger.error(f"Error storing message in DB: {db_error}")

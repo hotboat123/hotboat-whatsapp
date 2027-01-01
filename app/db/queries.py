@@ -285,6 +285,22 @@ def _ensure_conv_outgoing_wamid_col(cur) -> None:
     _conv_outgoing_wamid_col_ensured = True
 
 
+_conv_quoted_wamid_col_ensured: bool = False
+
+def _ensure_conv_quoted_wamid_col(cur) -> None:
+    """Add whatsapp_conversations.quoted_wamid if not present (runs once per
+    process). Holds the wamid of the message THIS row's sender quoted
+    (WhatsApp "reply to"), so the admin panel can show the same quoted-preview
+    the customer/admin saw on their own side — see get_conversation_history."""
+    global _conv_quoted_wamid_col_ensured
+    if _conv_quoted_wamid_col_ensured:
+        return
+    cur.execute(
+        "ALTER TABLE whatsapp_conversations ADD COLUMN IF NOT EXISTS quoted_wamid TEXT"
+    )
+    _conv_quoted_wamid_col_ensured = True
+
+
 async def save_conversation(
     phone_number: str,
     customer_name: str,
@@ -295,6 +311,7 @@ async def save_conversation(
     direction: str = "incoming",
     bot_variant: str = None,
     outgoing_message_id: str = None,
+    quoted_wamid: str = None,
 ) -> Optional[int]:
     """
     Save conversation to database for analytics
@@ -315,6 +332,11 @@ async def save_conversation(
             message (as opposed to, e.g., a row saved with bot disabled).
             Lets _resolve_quoted_message (app/whatsapp/webhook.py) find this
             row when the customer later replies-to (quotes) that message.
+        quoted_wamid: the wamid THIS row's own sender was replying to (the
+            "context.id" WhatsApp sent us, or the admin's own reply_to_wamid),
+            purely for display — get_conversation_history resolves it back to
+            that other message's text so the panel can show the quoted
+            snippet the way WhatsApp itself does.
 
     Returns:
         The inserted row's id (whatsapp_conversations.id), or None if the
@@ -330,6 +352,7 @@ async def save_conversation(
             with conn.cursor() as cur:
                 _ensure_conv_variant_col(cur)
                 _ensure_conv_outgoing_wamid_col(cur)
+                _ensure_conv_quoted_wamid_col(cur)
                 # Check if message already exists (by message_id if available)
                 if message_id:
                     cur.execute("""
@@ -343,10 +366,10 @@ async def save_conversation(
 
                 cur.execute("""
                     INSERT INTO whatsapp_conversations
-                    (phone_number, customer_name, message_text, response_text, message_type, message_id, direction, bot_variant, outgoing_message_id, created_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                    (phone_number, customer_name, message_text, response_text, message_type, message_id, direction, bot_variant, outgoing_message_id, quoted_wamid, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
                     RETURNING id
-                """, (phone_number, customer_name, message_text, response_text, message_type, message_id, direction, bot_variant, outgoing_message_id))
+                """, (phone_number, customer_name, message_text, response_text, message_type, message_id, direction, bot_variant, outgoing_message_id, quoted_wamid))
                 new_id = cur.fetchone()[0]
 
                 # Retention trim REMOVED 2026-08-04: this used to permanently

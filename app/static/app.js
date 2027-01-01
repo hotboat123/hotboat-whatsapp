@@ -95,6 +95,7 @@ function normalizeMessages(messages = []) {
             media_url: mediaUrl,
             timestamp,
             wamid: msg.wamid ?? null,
+            quoted_preview: msg.quoted_preview ?? null,
             _sortKey: sortKey,
             _originalIndex: index
         };
@@ -1112,20 +1113,28 @@ function renderCurrentChat(options = {}) {
             
             let messageHtml = '';
 
-            // A small "↩" button to quote this message when replying — only
-            // for messages we have a real WhatsApp wamid for (see get_conversation_history).
-            const replyBtnHtml = msg.wamid ? `
-                <button type="button" class="btn-reply-to-message" title="Responder citando este mensaje"
-                        data-wamid="${escapeHtml(msg.wamid)}" data-snippet="${escapeHtml((text || '[media]').slice(0, 120))}"
-                        onclick="startReplyTo(this.dataset.wamid, this.dataset.snippet)"
-                        style="position:absolute; top:2px; right:2px; background:rgba(0,0,0,0.15); border:none; border-radius:4px; cursor:pointer; font-size:0.75rem; padding:1px 4px; line-height:1.4; opacity:0.6;">↩</button>
+            // Drag-to-reply (WhatsApp-style swipe) reads these two data-
+            // attributes via event delegation — see setupSwipeToReply().
+            // Only messages we have a real WhatsApp wamid for can be quoted
+            // (see get_conversation_history).
+            const replyDataAttrs = msg.wamid
+                ? `data-wamid="${escapeHtml(msg.wamid)}" data-snippet="${escapeHtml((text || '[media]').slice(0, 120))}"`
+                : '';
+
+            // WhatsApp-style "quoted preview" block — shown when this message
+            // was itself sent as a reply-to (see quoted_preview in
+            // get_conversation_history / _repliedSnippet in sendMessage).
+            const quotedPreviewHtml = msg.quoted_preview ? `
+                <div class="quoted-preview" style="border-left:3px solid var(--primary); background:rgba(255,255,255,0.08); border-radius:4px; padding:3px 6px; margin-bottom:4px; font-size:0.8rem; opacity:0.85; max-height:2.6em; overflow:hidden; text-overflow:ellipsis;">
+                    ${escapeHtml(msg.quoted_preview.slice(0, 160))}
+                </div>
             ` : '';
 
             if (isImage && mediaUrl && !mediaUrl.startsWith('[')) {
                 messageHtml = `
-                    <div class="message ${isIncoming ? 'received incoming' : 'sent outgoing'}" data-message-id="${messageId}" style="position:relative;">
-                        ${replyBtnHtml}
+                    <div class="message ${isIncoming ? 'received incoming' : 'sent outgoing'}" data-message-id="${messageId}" ${replyDataAttrs}>
                         <div class="message-text">
+                            ${quotedPreviewHtml}
                             <div style="margin-bottom: 0.35rem;">${sanitized || '[Imagen]'}</div>
                             <a href="${mediaUrl}" target="_blank" rel="noopener">
                                 <img src="${mediaUrl}" alt="Imagen" style="max-width: 220px; border-radius: 6px;" />
@@ -1141,9 +1150,9 @@ function renderCurrentChat(options = {}) {
                 // Use preload="auto" for mobile to ensure complete audio loading
                 const preloadMode = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ? 'auto' : 'metadata';
                 messageHtml = `
-                    <div class="message ${isIncoming ? 'received incoming' : 'sent outgoing'}" data-message-id="${messageId}" style="position:relative;">
-                        ${replyBtnHtml}
+                    <div class="message ${isIncoming ? 'received incoming' : 'sent outgoing'}" data-message-id="${messageId}" ${replyDataAttrs}>
                         <div class="message-text">
+                            ${quotedPreviewHtml}
                             <div class="audio-message">
                                 <div class="audio-icon">🎤</div>
                                 <audio id="${audioId}" controls preload="${preloadMode}" style="width: 100%; max-width: 250px;">
@@ -1170,9 +1179,8 @@ function renderCurrentChat(options = {}) {
                     }
                 }
                 messageHtml = `
-                    <div class="message ${isIncoming ? 'received incoming' : 'sent outgoing'}" data-message-id="${messageId}" style="position:relative;">
-                        ${replyBtnHtml}
-                        <div class="message-text">${sanitized || '&nbsp;'}${translationHtml}</div>
+                    <div class="message ${isIncoming ? 'received incoming' : 'sent outgoing'}" data-message-id="${messageId}" ${replyDataAttrs}>
+                        <div class="message-text">${quotedPreviewHtml}${sanitized || '&nbsp;'}${translationHtml}</div>
                         <div class="message-time">${formatTime(msg.timestamp)}</div>
                     </div>
                 `;
@@ -1618,6 +1626,82 @@ function cancelReplyTo() {
     if (bar) bar.style.display = 'none';
 }
 
+// ── Swipe-to-reply: click a message bubble and drag it left (WhatsApp's own
+// reply gesture) to quote it, instead of a persistent corner button. ───────
+let _swipeState = null; // { el, wamid, snippet, startX, startY, dragging, pointerId, icon }
+let lastSwipeReplyAt = 0; // guards the click-to-react handler below from also firing
+
+function setupSwipeToReply() {
+    const container = document.getElementById('messagesContainer');
+    if (!container) return;
+
+    const DEADZONE = 8;   // px of movement before a drag is recognized (lets taps/clicks through)
+    const MAX_DRAG = 70;  // px the bubble can be dragged before it's clamped
+    const THRESHOLD = 45; // px of drag required to trigger the reply on release
+
+    function makeIcon(el) {
+        const icon = document.createElement('div');
+        icon.textContent = '↩';
+        icon.style.cssText = 'position:fixed; z-index:50; font-size:1.1rem; opacity:0; ' +
+            'pointer-events:none; color: var(--primary); transition:none;';
+        document.body.appendChild(icon);
+        return icon;
+    }
+
+    function positionIcon(state, dragPx) {
+        const rect = state.el.getBoundingClientRect();
+        state.icon.style.left = `${rect.left - 22}px`;
+        state.icon.style.top = `${rect.top + rect.height / 2 - 10}px`;
+        state.icon.style.opacity = String(Math.min(1, Math.abs(dragPx) / THRESHOLD));
+    }
+
+    container.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0) return; // left button / touch only
+        const el = e.target.closest('.message[data-wamid]');
+        if (!el) return;
+        _swipeState = {
+            el, wamid: el.dataset.wamid, snippet: el.dataset.snippet,
+            startX: e.clientX, startY: e.clientY, dragging: false, pointerId: e.pointerId
+        };
+    });
+
+    container.addEventListener('pointermove', (e) => {
+        const st = _swipeState;
+        if (!st || st.pointerId !== e.pointerId) return;
+        const dx = e.clientX - st.startX;
+        const dy = e.clientY - st.startY;
+        if (!st.dragging) {
+            if (dx >= -DEADZONE || Math.abs(dy) > Math.abs(dx)) return; // only leftward drags
+            st.dragging = true;
+            st.el.style.transition = 'none';
+            st.icon = makeIcon(st.el);
+            try { st.el.setPointerCapture(e.pointerId); } catch (_) { /* noop */ }
+        }
+        const clamped = Math.max(-MAX_DRAG, Math.min(0, dx));
+        st.el.style.transform = `translateX(${clamped}px)`;
+        positionIcon(st, clamped);
+        e.preventDefault();
+    });
+
+    function endSwipe(e) {
+        const st = _swipeState;
+        _swipeState = null;
+        if (!st || !st.dragging) return;
+        const dx = e.clientX - st.startX;
+        const clamped = Math.max(-MAX_DRAG, Math.min(0, dx));
+        st.el.style.transition = 'transform 0.18s ease';
+        st.el.style.transform = '';
+        if (st.icon) st.icon.remove();
+        if (Math.abs(clamped) >= THRESHOLD) {
+            startReplyTo(st.wamid, st.snippet);
+            lastSwipeReplyAt = Date.now();
+        }
+    }
+
+    container.addEventListener('pointerup', endSwipe);
+    container.addEventListener('pointercancel', endSwipe);
+}
+
 // ── Translation language selector ──────────────────────────────────────────
 let activeTranslateLang = null;
 const translationCache = {}; // { messageId: translatedText }
@@ -1782,6 +1866,7 @@ async function sendMessage(event) {
         const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.detail || 'Failed to send message');
 
+        const _repliedSnippet = replyingTo?.snippet || null;
         cancelReplyTo();
 
         // Fuera de la ventana de 24h: se envió una plantilla de re-enganche, NO tu texto libre.
@@ -1808,7 +1893,8 @@ async function sendMessage(event) {
             message_text: message,
             direction: 'outgoing',
             message_type: 'text',
-            timestamp
+            timestamp,
+            quoted_preview: _repliedSnippet
         };
 
         currentConversation.messages.push(newMessage);
@@ -2628,6 +2714,10 @@ function attachReactionListeners() {
     
     // Use event delegation
     messagesContainer.addEventListener('click', (e) => {
+        // A drag-to-reply just finished on this same pointer sequence — the
+        // browser still fires a trailing click, but it shouldn't also pop
+        // the reaction menu. See setupSwipeToReply().
+        if (Date.now() - lastSwipeReplyAt < 300) return;
         // Find if the click is on a received message
         const messageWrapper = e.target.closest('.message-wrapper');
         if (messageWrapper) {
@@ -2942,6 +3032,7 @@ async function sendReaction(messageId, emoji) {
 // Initialize reactions when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
     attachReactionListeners();
+    setupSwipeToReply();
     console.log('✅ Reaction listeners attached');
 
     // Initialize search
