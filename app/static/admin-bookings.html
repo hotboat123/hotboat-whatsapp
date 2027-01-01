@@ -479,7 +479,7 @@ tr:hover td{background:rgba(255,255,255,.02);cursor:pointer}
   <div id="topbar">
     <button onclick="toggleSidebar()" style="background:none;border:none;color:var(--muted);font-size:1.2rem;cursor:pointer;display:none" id="menu-btn">☰</button>
     <h1 id="section-title">Calendario de Reservas</h1>
-    <input type="number" id="year-sel" value="2026" min="2024" max="2030"
+    <input type="number" id="year-sel" min="2024" max="2030"
       style="background:var(--card);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:.4rem .6rem;width:80px;font-size:.85rem;outline:none"
       onchange="reloadAll()">
     <button class="sync-btn" id="new-reserva-btn" onclick="openNewReservaModal()" style="background:var(--green);margin-right:.3rem">+ Nueva reserva</button>
@@ -6915,7 +6915,12 @@ async function remDeleteCostoManual(id, year){
 
 // ── Load all ─────────────────────────────────────────────────────────────────
 async function reloadAll(){
-  const yr = +document.getElementById('year-sel').value;
+  const sel = document.getElementById('year-sel');
+  // El input arranca vacío (ver HTML) para no quedar con un año viejo
+  // hardcodeado de una sesión anterior — calYear ya nace en el año actual
+  // (new Date().getFullYear(), arriba) así que lo usamos como default.
+  const yr = +sel.value || calYear;
+  sel.value = yr;
   calYear = yr;
   await Promise.all([loadReservas(), loadStats()]);
   renderCal();
