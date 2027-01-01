@@ -94,6 +94,7 @@ function normalizeMessages(messages = []) {
             message_type: messageType,
             media_url: mediaUrl,
             timestamp,
+            wamid: msg.wamid ?? null,
             _sortKey: sortKey,
             _originalIndex: index
         };
@@ -799,6 +800,7 @@ async function loadMoreConversations() {
 async function selectConversation(phoneNumber) {
     // Track which phone was last requested to abort stale responses
     selectConversation._pendingPhone = phoneNumber;
+    cancelReplyTo();
     try {
         const data = await fetchConversationData(phoneNumber, { limit: MESSAGES_PAGE_SIZE });
 
@@ -1109,10 +1111,20 @@ function renderCurrentChat(options = {}) {
             }
             
             let messageHtml = '';
-            
+
+            // A small "↩" button to quote this message when replying — only
+            // for messages we have a real WhatsApp wamid for (see get_conversation_history).
+            const replyBtnHtml = msg.wamid ? `
+                <button type="button" class="btn-reply-to-message" title="Responder citando este mensaje"
+                        data-wamid="${escapeHtml(msg.wamid)}" data-snippet="${escapeHtml((text || '[media]').slice(0, 120))}"
+                        onclick="startReplyTo(this.dataset.wamid, this.dataset.snippet)"
+                        style="position:absolute; top:2px; right:2px; background:rgba(0,0,0,0.15); border:none; border-radius:4px; cursor:pointer; font-size:0.75rem; padding:1px 4px; line-height:1.4; opacity:0.6;">↩</button>
+            ` : '';
+
             if (isImage && mediaUrl && !mediaUrl.startsWith('[')) {
                 messageHtml = `
-                    <div class="message ${isIncoming ? 'received incoming' : 'sent outgoing'}" data-message-id="${messageId}">
+                    <div class="message ${isIncoming ? 'received incoming' : 'sent outgoing'}" data-message-id="${messageId}" style="position:relative;">
+                        ${replyBtnHtml}
                         <div class="message-text">
                             <div style="margin-bottom: 0.35rem;">${sanitized || '[Imagen]'}</div>
                             <a href="${mediaUrl}" target="_blank" rel="noopener">
@@ -1129,7 +1141,8 @@ function renderCurrentChat(options = {}) {
                 // Use preload="auto" for mobile to ensure complete audio loading
                 const preloadMode = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ? 'auto' : 'metadata';
                 messageHtml = `
-                    <div class="message ${isIncoming ? 'received incoming' : 'sent outgoing'}" data-message-id="${messageId}">
+                    <div class="message ${isIncoming ? 'received incoming' : 'sent outgoing'}" data-message-id="${messageId}" style="position:relative;">
+                        ${replyBtnHtml}
                         <div class="message-text">
                             <div class="audio-message">
                                 <div class="audio-icon">🎤</div>
@@ -1157,7 +1170,8 @@ function renderCurrentChat(options = {}) {
                     }
                 }
                 messageHtml = `
-                    <div class="message ${isIncoming ? 'received incoming' : 'sent outgoing'}" data-message-id="${messageId}">
+                    <div class="message ${isIncoming ? 'received incoming' : 'sent outgoing'}" data-message-id="${messageId}" style="position:relative;">
+                        ${replyBtnHtml}
                         <div class="message-text">${sanitized || '&nbsp;'}${translationHtml}</div>
                         <div class="message-time">${formatTime(msg.timestamp)}</div>
                     </div>
@@ -1584,6 +1598,26 @@ function toggleLeadPanel() {
     if (btnP) btnP.textContent = visible ? '▼' : '▲';
 }
 
+// ── Reply-to (quote) a specific message when composing ─────────────────────
+let replyingTo = null; // { wamid, snippet }
+
+function startReplyTo(wamid, snippet) {
+    if (!wamid) return;
+    replyingTo = { wamid, snippet: (snippet || '').slice(0, 120) };
+    const bar = document.getElementById('replyPreviewBar');
+    const text = document.getElementById('replyPreviewText');
+    if (text) text.textContent = replyingTo.snippet || '…';
+    if (bar) bar.style.display = 'flex';
+    const input = document.getElementById('messageInput');
+    if (input) input.focus();
+}
+
+function cancelReplyTo() {
+    replyingTo = null;
+    const bar = document.getElementById('replyPreviewBar');
+    if (bar) bar.style.display = 'none';
+}
+
 // ── Translation language selector ──────────────────────────────────────────
 let activeTranslateLang = null;
 const translationCache = {}; // { messageId: translatedText }
@@ -1733,7 +1767,10 @@ async function sendMessage(event) {
             to: currentConversation.phone_number,
             message: message
         };
-        
+        if (replyingTo?.wamid) {
+            payload.reply_to_wamid = replyingTo.wamid;
+        }
+
         const response = await fetch(`${API_BASE}/api/send-message`, {
             method: 'POST',
             headers: {
@@ -1741,9 +1778,11 @@ async function sendMessage(event) {
             },
             body: JSON.stringify(payload)
         });
-        
+
         const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.detail || 'Failed to send message');
+
+        cancelReplyTo();
 
         // Fuera de la ventana de 24h: se envió una plantilla de re-enganche, NO tu texto libre.
         if (result.status === 'sent_template') {

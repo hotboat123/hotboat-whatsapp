@@ -1804,10 +1804,14 @@ async def send_quick_reply(phone_number: str, request: QuickReplyRequest):
         async def _send(msg: str) -> None:
             """Translate (if requested) then send a WhatsApp text message."""
             out = await asyncio.to_thread(_translate_text, msg.strip(), tgt_lang) if tgt_lang else msg.strip()
-            await whatsapp_client.send_text_message(to=phone_number, message=out)
+            _result = await whatsapp_client.send_text_message(to=phone_number, message=out)
+            _wamid = (_result or {}).get('messages', [{}])[0].get('id', '')
+            # message_id lets a later customer "reply to" (WhatsApp quote) of this
+            # quick-reply button's text resolve via _resolve_quoted_message.
             await save_conversation(phone_number=phone_number, customer_name=customer_name,
                                     message_text="", response_text=out,
-                                    message_type="text", direction="outgoing")
+                                    message_type="text", message_id=_wamid or None,
+                                    direction="outgoing")
             conversation["messages"].append({"role": "assistant", "content": out,
                                              "timestamp": datetime.now(CHILE_TZ).isoformat()})
 
@@ -1852,11 +1856,12 @@ async def send_quick_reply(phone_number: str, request: QuickReplyRequest):
             # Alojamientos — equivale al flujo menú 6
             from app.utils.media_handler import get_alojamientos_images
             text_intro = get_text("accommodations_only_intro", language)
-            await whatsapp_client.send_text_message(to=phone_number, message=text_intro)
+            _intro_result = await whatsapp_client.send_text_message(to=phone_number, message=text_intro)
+            _intro_wamid = (_intro_result or {}).get('messages', [{}])[0].get('id', '')
             await save_conversation(
                 phone_number=phone_number, customer_name=customer_name,
                 message_text="", response_text=text_intro,
-                message_type="text", direction="outgoing"
+                message_type="text", message_id=_intro_wamid or None, direction="outgoing"
             )
             conversation["messages"].append({
                 "role": "assistant", "content": text_intro,
@@ -1907,13 +1912,15 @@ async def send_quick_reply(phone_number: str, request: QuickReplyRequest):
                 except Exception as img_err:
                     logger.warning(f"Could not send packs image: {img_err}")
             # Send the packs menu text
-            await whatsapp_client.send_text_message(to=phone_number, message=pack_text)
+            _pack_result = await whatsapp_client.send_text_message(to=phone_number, message=pack_text)
+            _pack_wamid = (_pack_result or {}).get('messages', [{}])[0].get('id', '')
             await save_conversation(
                 phone_number=phone_number,
                 customer_name=customer_name,
                 message_text="",
                 response_text=pack_text,
                 message_type="text",
+                message_id=_pack_wamid or None,
                 direction="outgoing"
             )
             conversation["messages"].append({
@@ -2126,10 +2133,12 @@ async def send_custom_quick_reply(phone_number: str, body: CustomQuickReplySend,
         if i > 0:
             await asyncio.sleep(1.5)
         out = await asyncio.to_thread(_translate_text, part, tgt_lang) if tgt_lang else part
-        await whatsapp_client.send_text_message(to=phone_number, message=out)
+        _qr_result = await whatsapp_client.send_text_message(to=phone_number, message=out)
+        _qr_wamid = (_qr_result or {}).get('messages', [{}])[0].get('id', '')
         await save_conversation(phone_number=phone_number, customer_name=customer_name,
                                 message_text="", response_text=out,
-                                message_type="text", direction="outgoing")
+                                message_type="text", message_id=_qr_wamid or None,
+                                direction="outgoing")
         conversation["messages"].append({"role": "assistant", "content": out,
                                          "timestamp": datetime.now(CHILE_TZ).isoformat()})
         sent.append(out)
@@ -2143,14 +2152,16 @@ async def send_custom_quick_reply(phone_number: str, body: CustomQuickReplySend,
             try:
                 media_id = await whatsapp_client.upload_media(pdf_path, mime_type="application/pdf")
                 if media_id:
-                    await whatsapp_client.send_document_message(
+                    _pdf_result = await whatsapp_client.send_document_message(
                         to=phone_number, media_id=media_id,
                         filename=pdf_filename, caption=pdf_caption or None,
                     )
+                    _pdf_wamid = (_pdf_result or {}).get('messages', [{}])[0].get('id', '')
                     note = f"📄 {pdf_caption or pdf_filename}"
                     await save_conversation(phone_number=phone_number, customer_name=customer_name,
                                             message_text="", response_text=note,
-                                            message_type="document", direction="outgoing")
+                                            message_type="document", message_id=_pdf_wamid or None,
+                                            direction="outgoing")
                     conversation["messages"].append({"role": "assistant", "content": note,
                                                      "timestamp": datetime.now(CHILE_TZ).isoformat()})
                     sent.append(note)
@@ -2692,6 +2703,7 @@ class SendMessageRequest(BaseModel):
     type: str = "text"  # "text" or "image"
     image_url: Optional[str] = None
     caption: Optional[str] = None
+    reply_to_wamid: Optional[str] = None  # wamid being quoted (native WhatsApp "reply to")
 
 
 def _claim_conversation_if_operator_reply(http_request: Request, lead: dict | None, phone_number: str) -> str | None:
@@ -2788,7 +2800,9 @@ async def send_custom_message(request: SendMessageRequest, http_request: Request
             result = None
             if not _window_blocked:
                 try:
-                    result = await whatsapp_client.send_text_message(request.to, request.message)
+                    result = await whatsapp_client.send_text_message(
+                        request.to, request.message, context_message_id=request.reply_to_wamid or None
+                    )
                 except httpx.HTTPStatusError as _wae:
                     from app.whatsapp.reservation_template import is_24h_window_error
                     if not is_24h_window_error(_wae):

@@ -24,16 +24,18 @@ class WhatsAppClient:
             "Content-Type": "application/json"
         }
     
-    async def send_text_message(self, to: str, message: str) -> Dict[str, Any]:
+    async def send_text_message(self, to: str, message: str, context_message_id: str = None) -> Dict[str, Any]:
         """
         Send a text message
-        
+
         Args:
             to: Recipient phone number (with country code, no + or spaces)
             message: Message text
+            context_message_id: wamid of a prior message to quote (native WhatsApp
+                "reply to"), so it shows up on the recipient's phone as a reply
         """
         url = f"{self.BASE_URL}/{self.phone_number_id}/messages"
-        
+
         payload = {
             "messaging_product": "whatsapp",
             "recipient_type": "individual",
@@ -44,6 +46,8 @@ class WhatsAppClient:
                 "body": message
             }
         }
+        if context_message_id:
+            payload["context"] = {"message_id": context_message_id}
         
         try:
             async with httpx.AsyncClient() as client:

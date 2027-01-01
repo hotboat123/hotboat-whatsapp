@@ -591,13 +591,15 @@ async def get_conversation_history(
                 
                 params.append(fetch_limit)
                 cur.execute(f"""
-                    SELECT 
+                    SELECT
                         id,
                         message_text,
                         response_text,
                         message_type,
                         direction,
-                        created_at
+                        created_at,
+                        message_id,
+                        outgoing_message_id
                     FROM whatsapp_conversations
                     WHERE phone_number = %s
                     {before_clause}
@@ -621,7 +623,15 @@ async def get_conversation_history(
                     message_type = row[3] if row[3] else 'text'
                     direction = row[4] if row[4] else 'incoming'
                     timestamp = row[5]
-                    
+                    row_message_id = row[6]
+                    row_outgoing_message_id = row[7]
+                    # message_id holds the INCOMING side's own wamid on a row with
+                    # both message_text and response_text (normal bot auto-reply);
+                    # on an admin/bot-only outgoing row (no message_text) it IS the
+                    # outgoing wamid directly — see save_conversation/_resolve_quoted_message.
+                    incoming_wamid = row_message_id if message_text else None
+                    outgoing_wamid = row_outgoing_message_id or (row_message_id if not message_text else None)
+
                     # Convert UTC to Chilean timezone
                     if timestamp:
                         if timestamp.tzinfo is None:
@@ -644,7 +654,8 @@ async def get_conversation_history(
                             "direction": direction,
                             "message_type": message_type,
                             "timestamp": timestamp,
-                            "media_url": media_url
+                            "media_url": media_url,
+                            "wamid": row_message_id
                         })
                     else:
                         # Add incoming message (from customer)
@@ -654,9 +665,10 @@ async def get_conversation_history(
                                 "message_text": message_text,
                                 "direction": "incoming",
                                 "message_type": message_type,
-                                "timestamp": timestamp
+                                "timestamp": timestamp,
+                                "wamid": incoming_wamid
                             })
-                        
+
                         # Add outgoing message (bot's response)
                         if response_text:
                             history.append({
@@ -664,7 +676,8 @@ async def get_conversation_history(
                                 "message_text": response_text,
                                 "direction": "outgoing",
                                 "message_type": message_type,
-                                "timestamp": timestamp
+                                "timestamp": timestamp,
+                                "wamid": outgoing_wamid
                             })
                 
                 if return_has_more:
