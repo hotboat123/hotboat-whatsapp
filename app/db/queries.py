@@ -264,6 +264,27 @@ def _ensure_conv_variant_col(cur) -> None:
     _conv_variant_col_ensured = True
 
 
+_conv_outgoing_wamid_col_ensured: bool = False
+
+def _ensure_conv_outgoing_wamid_col(cur) -> None:
+    """Add whatsapp_conversations.outgoing_message_id if not present (runs
+    once per process). message_id already holds the INCOMING customer
+    message's wamid (used for webhook-retry dedup) on most rows, so the
+    bot's own outgoing wamid — needed to resolve a later customer "reply to"
+    (WhatsApp quote) of that specific bot message — needs a separate column
+    rather than overloading message_id. Railway runs numReplicas=4 with no
+    session affinity, so this has to be in the DB, not only in the
+    in-process caches _resolve_quoted_message/_register_outgoing also keep
+    in app/whatsapp/webhook.py."""
+    global _conv_outgoing_wamid_col_ensured
+    if _conv_outgoing_wamid_col_ensured:
+        return
+    cur.execute(
+        "ALTER TABLE whatsapp_conversations ADD COLUMN IF NOT EXISTS outgoing_message_id TEXT"
+    )
+    _conv_outgoing_wamid_col_ensured = True
+
+
 async def save_conversation(
     phone_number: str,
     customer_name: str,
@@ -273,6 +294,7 @@ async def save_conversation(
     message_id: str = None,
     direction: str = "incoming",
     bot_variant: str = None,
+    outgoing_message_id: str = None,
 ) -> Optional[int]:
     """
     Save conversation to database for analytics
@@ -288,6 +310,11 @@ async def save_conversation(
         bot_variant: who/what this SPECIFIC message belongs to — see
             _ensure_conv_variant_col above. None (default) when the caller
             doesn't know/care (most existing call sites, unchanged).
+        outgoing_message_id: the wamid Meta returned for response_text, when
+            this row's response_text was actually sent as its own WhatsApp
+            message (as opposed to, e.g., a row saved with bot disabled).
+            Lets _resolve_quoted_message (app/whatsapp/webhook.py) find this
+            row when the customer later replies-to (quotes) that message.
 
     Returns:
         The inserted row's id (whatsapp_conversations.id), or None if the
@@ -302,6 +329,7 @@ async def save_conversation(
         with get_connection() as conn:
             with conn.cursor() as cur:
                 _ensure_conv_variant_col(cur)
+                _ensure_conv_outgoing_wamid_col(cur)
                 # Check if message already exists (by message_id if available)
                 if message_id:
                     cur.execute("""
@@ -315,10 +343,10 @@ async def save_conversation(
 
                 cur.execute("""
                     INSERT INTO whatsapp_conversations
-                    (phone_number, customer_name, message_text, response_text, message_type, message_id, direction, bot_variant, created_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW())
+                    (phone_number, customer_name, message_text, response_text, message_type, message_id, direction, bot_variant, outgoing_message_id, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, NOW())
                     RETURNING id
-                """, (phone_number, customer_name, message_text, response_text, message_type, message_id, direction, bot_variant))
+                """, (phone_number, customer_name, message_text, response_text, message_type, message_id, direction, bot_variant, outgoing_message_id))
                 new_id = cur.fetchone()[0]
 
                 # Retention trim REMOVED 2026-08-04: this used to permanently

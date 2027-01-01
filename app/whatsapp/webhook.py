@@ -557,13 +557,19 @@ async def _send_welcome_message_if_new(lead: Optional[dict], phone_number: str, 
         logger.warning(f"Could not send welcome message to {phone_number}: {e}")
 
 
-def _register_outgoing(result: dict, text: str, conversation_manager=None, phone: str = "") -> None:
+def _register_outgoing(result: dict, text: str, conversation_manager=None, phone: str = "") -> str:
     """Store the outgoing wamid returned by Meta's API and patch the in-memory
-    conversation history so _resolve_quoted_message can find it by ID."""
+    conversation history so _resolve_quoted_message can find it by ID fast,
+    within this same process. Returns the wamid (or "" if none), so callers
+    can also pass it as outgoing_message_id to save_conversation — that DB
+    column is what makes the quote resolvable from a different Railway
+    replica than the one that sent the message, or after this process
+    restarts (the in-memory cache here alone does not survive either)."""
+    wamid = ""
     try:
         wamid = (result or {}).get("messages", [{}])[0].get("id", "")
         if not wamid:
-            return
+            return ""
         _outgoing_wamid[wamid] = text
         if len(_outgoing_wamid) > _OUTGOING_WAMID_MAX:
             oldest = next(iter(_outgoing_wamid))
@@ -579,6 +585,7 @@ def _register_outgoing(result: dict, text: str, conversation_manager=None, phone
                     break
     except Exception:
         pass
+    return wamid
 
 
 def _ensure_followup_table() -> None:
@@ -954,16 +961,20 @@ def _resolve_quoted_message(message: dict, conversation_manager, from_number: st
             text = msg.get("content") or msg.get("message_text") or ""
             return text[:500] if text else None
 
-    # 3. DB fallback — covers incoming messages saved on previous sessions.
-    #    The conversations table stores the INCOMING message's wamid; the bot's
-    #    outgoing wamid is not persisted, so only customer messages are found here.
+    # 3. DB fallback — covers messages from a previous process (this replica
+    #    restarted, or the webhook carrying the quote landed on a different
+    #    one of Railway's 4 replicas than the one that sent the message).
+    #    message_id holds the INCOMING customer wamid; outgoing_message_id
+    #    holds the bot's own wamid when it was saved via save_conversation's
+    #    outgoing_message_id param — checking both covers either side.
     try:
         from app.db.connection import get_connection
         with get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT message_text, response_text FROM conversations WHERE message_id=%s LIMIT 1",
-                    (quoted_id,),
+                    "SELECT message_text, response_text FROM whatsapp_conversations "
+                    "WHERE message_id=%s OR outgoing_message_id=%s LIMIT 1",
+                    (quoted_id, quoted_id),
                 )
                 row = cur.fetchone()
                 if row:
@@ -1194,7 +1205,10 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
 
             response_text = None
             manual_handover_only = False
-            
+            _bot_wamid = None  # Meta's wamid for whichever message below becomes
+            # response_text — lets a later customer reply-to (quote) resolve
+            # back to it, see _register_outgoing/_resolve_quoted_message.
+
             # Send response (handle both text and accommodations with images)
             if isinstance(response, dict) and response.get("type") == "manual_override":
                 logger.info(f"Manual handover active for {from_number}; skipping bot reply")
@@ -1433,7 +1447,8 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                 for i, msg in enumerate(messages):
                     if i > 0:
                         await asyncio.sleep(delay)
-                    await whatsapp_client.send_text_message(from_number, msg)
+                    _seq_result = await whatsapp_client.send_text_message(from_number, msg)
+                    _seq_wamid = _register_outgoing(_seq_result, msg, conversation_manager, from_number)
                     try:
                         await save_conversation(
                             phone_number=from_number,
@@ -1444,6 +1459,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                             message_id=message_id if i == 0 else None,
                             direction="incoming",
                             bot_variant=lead.get("bot_variant") if lead else None,
+                            outgoing_message_id=_seq_wamid or None,
                         )
                     except Exception as e:
                         logger.warning(f"Could not save sequence message {i}: {e}")
@@ -1454,9 +1470,9 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                 # the customer can "reply to" this message and the bot will
                 # know which message is being cited.
                 _send_result = await whatsapp_client.send_text_message(from_number, response)
-                _register_outgoing(_send_result, str(response), conversation_manager, from_number)
+                _bot_wamid = _register_outgoing(_send_result, str(response), conversation_manager, from_number)
                 response_text = response
-            
+
             # Save conversation to database when we either responded or explicitly skipped due to manual handover
             if response_text is not None or manual_handover_only:
                 try:
@@ -1470,6 +1486,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                         message_id=message_id,
                         direction="incoming",
                         bot_variant=lead.get("bot_variant") if lead else None,
+                        outgoing_message_id=_bot_wamid or None,
                     )
                     # Increment unread counter for incoming message
                     await increment_unread_count(from_number)
@@ -1516,6 +1533,12 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
             caption = (image_obj.get("caption") or "").strip()
             media_id = image_obj.get("id")
             logger.info(f"🖼️ Image message received (media_id={media_id}) caption='{caption}'")
+
+            # Resolve quoted/replied-to message text — same as the text handler
+            # above, so replying to a bot message with an image also works.
+            quoted_text = _resolve_quoted_message(message, conversation_manager, from_number)
+            if quoted_text:
+                logger.info(f"↩️ Reply to quoted message (image): {quoted_text[:80]}")
             media_url = None
             local_image_path = None
             
@@ -1620,6 +1643,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                     message_text=text_body,
                     contact_name=contact_name,
                     message_id=message_id,
+                    quoted_text=quoted_text,
                     lead_bot_variant=lead.get("bot_variant") if lead else None,
                 )
             except Exception as e:
@@ -1627,10 +1651,11 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                 import traceback
                 traceback.print_exc()
                 response = "📸 ¡Recibimos tu imagen! Gracias 🙌"
-            
+
             response_text = None
             manual_handover_only = False
-            
+            _bot_wamid = None
+
             if isinstance(response, dict) and response.get("type") == "manual_override":
                 logger.info(f"Manual handover active for {from_number}; skipping bot reply (image)")
                 manual_handover_only = True
@@ -1838,7 +1863,8 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                 for i, msg in enumerate(messages):
                     if i > 0:
                         await asyncio.sleep(delay)
-                    await whatsapp_client.send_text_message(from_number, msg)
+                    _seq_result = await whatsapp_client.send_text_message(from_number, msg)
+                    _seq_wamid = _register_outgoing(_seq_result, msg, conversation_manager, from_number)
                     try:
                         await save_conversation(
                             phone_number=from_number,
@@ -1849,20 +1875,28 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                             message_id=message_id if i == 0 else None,
                             direction="incoming",
                             bot_variant=lead.get("bot_variant") if lead else None,
+                            outgoing_message_id=_seq_wamid or None,
                         )
                     except Exception as e:
                         logger.warning(f"Could not save sequence message {i}: {e}")
                 await increment_unread_count(from_number)
                 response_text = None
             elif response:
-                await whatsapp_client.send_text_message(from_number, response)
+                _send_result = await whatsapp_client.send_text_message(from_number, response)
+                _bot_wamid = _register_outgoing(_send_result, str(response), conversation_manager, from_number)
                 response_text = response
 
             if response_text is not None or manual_handover_only:
                 try:
                     text_to_save = response_text if response_text is not None else ""
                     if display_url:
+                        # response_text column is repurposed here to hold the
+                        # CUSTOMER's media URL (see get_conversation_history),
+                        # not the bot's reply — so the bot's own wamid must
+                        # NOT be attached to this row, or a later quote of the
+                        # bot's text would resolve to this image URL instead.
                         text_to_save = display_url
+                        _bot_wamid = None
                     await save_conversation(
                         phone_number=from_number,
                         customer_name=contact_name,
@@ -1872,6 +1906,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                         message_id=message_id,
                         direction="incoming",
                         bot_variant=lead.get("bot_variant") if lead else None,
+                        outgoing_message_id=_bot_wamid or None,
                     )
                     # Increment unread counter for incoming image
                     await increment_unread_count(from_number)
@@ -1884,7 +1919,13 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
             media_id = audio_obj.get("id")
             mime_type = audio_obj.get("mime_type", "audio/ogg")
             logger.info(f"🎤 Audio message received (media_id={media_id}) mime_type='{mime_type}'")
-            
+
+            # Resolve quoted/replied-to message text — same as the text handler
+            # above, so replying to a bot message with a voice note also works.
+            quoted_text = _resolve_quoted_message(message, conversation_manager, from_number)
+            if quoted_text:
+                logger.info(f"↩️ Reply to quoted message (audio): {quoted_text[:80]}")
+
             media_url = None
             local_audio_path = None
             
@@ -2008,6 +2049,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                     message_text=transcribed_text or "[El usuario envió un audio]",
                     contact_name=contact_name,
                     message_id=message_id,
+                    quoted_text=quoted_text,
                     lead_bot_variant=lead.get("bot_variant") if lead else None,
                 )
             except Exception as e:
@@ -2015,10 +2057,11 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                 import traceback
                 traceback.print_exc()
                 response = "🎤 ¡Recibimos tu audio! Gracias por tu mensaje 🙌"
-            
+
             response_text = None
             manual_handover_only = False
-            
+            _bot_wamid = None
+
             if isinstance(response, dict) and response.get("type") == "manual_override":
                 logger.info(f"Manual handover active for {from_number}; skipping bot reply (audio)")
                 manual_handover_only = True
@@ -2221,7 +2264,8 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                 for i, msg in enumerate(messages):
                     if i > 0:
                         await asyncio.sleep(delay)
-                    await whatsapp_client.send_text_message(from_number, msg)
+                    _seq_result = await whatsapp_client.send_text_message(from_number, msg)
+                    _seq_wamid = _register_outgoing(_seq_result, msg, conversation_manager, from_number)
                     try:
                         await save_conversation(
                             phone_number=from_number,
@@ -2232,20 +2276,26 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                             message_id=message_id if i == 0 else None,
                             direction="incoming",
                             bot_variant=lead.get("bot_variant") if lead else None,
+                            outgoing_message_id=_seq_wamid or None,
                         )
                     except Exception as e:
                         logger.warning(f"Could not save sequence message {i}: {e}")
                 await increment_unread_count(from_number)
                 response_text = None
             elif response:
-                await whatsapp_client.send_text_message(from_number, response)
+                _send_result = await whatsapp_client.send_text_message(from_number, response)
+                _bot_wamid = _register_outgoing(_send_result, str(response), conversation_manager, from_number)
                 response_text = response
 
             if response_text is not None or manual_handover_only:
                 try:
                     text_to_save = response_text if response_text is not None else ""
                     if display_url:
+                        # response_text column holds the CUSTOMER's media URL
+                        # here (see get_conversation_history) — don't attach
+                        # the bot's wamid to it, see the image handler above.
                         text_to_save = display_url
+                        _bot_wamid = None
                     await save_conversation(
                         phone_number=from_number,
                         customer_name=contact_name,
@@ -2255,6 +2305,7 @@ async def process_message(message: Dict[str, Any], value: Dict[str, Any], conver
                         message_id=message_id,
                         direction="incoming",
                         bot_variant=lead.get("bot_variant") if lead else None,
+                        outgoing_message_id=_bot_wamid or None,
                     )
                     # Increment unread counter for incoming audio
                     await increment_unread_count(from_number)
