@@ -417,7 +417,7 @@ async def list_reservas(
                            ciudad_origen, como_supieron, clima_del_dia,
                            categoria_clientes, tipo_clientes, quien_atendio,
                            status, tiene_cruce, extras_json, observaciones,
-                           payment_id, payment_status,
+                           payment_id, payment_status, creado_por,
                            COALESCE(pagos, '[]'::jsonb) AS pagos,
                            COALESCE(descuentos, '[]'::jsonb) AS descuentos,
                            created_at, updated_at
@@ -910,6 +910,20 @@ def _ensure_second_boat_columns():
             conn.commit()
 
 
+def _ensure_creado_por_column():
+    """creado_por: name of the logged-in admin_users entry (resolve_admin_name)
+    whose personal x-admin-key created this reservation from the admin panel —
+    same pattern gastos_router already uses for gastos.creado_por. NULL/blank
+    for reservations created before this column existed, or created via the
+    public booking page (no login involved there)."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS creado_por TEXT"
+            )
+            conn.commit()
+
+
 @admin_router.put("/api/admin/reservas/{rid}")
 async def update_reserva(rid: int, body: UpdateReservaRequest, x_admin_key: str = Header("")):
     _check_auth(x_admin_key)
@@ -1157,14 +1171,16 @@ async def create_reserva(x_admin_key: str = Header(""), request: Request = None)
         nombre = (body.get("nombre_cliente") or "").strip()
         if not fecha or not nombre:
             raise HTTPException(status_code=400, detail="fecha y nombre_cliente son obligatorios")
+        _ensure_creado_por_column()
+        creado_por = resolve_admin_name(x_admin_key)
         with get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(f"""
                     INSERT INTO {TABLE}
                     (source, fecha, hora, nombre_cliente, telefono, email,
                      servicio, num_personas, ingreso_reserva, ingreso_extras, ingreso_total,
-                     costo_operativo_fijo, status, extras_json, descuentos, pagos, created_at, updated_at)
-                    VALUES ('manual', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, '{{}}', '[]', '[]', NOW(), NOW())
+                     costo_operativo_fijo, status, extras_json, descuentos, pagos, creado_por, created_at, updated_at)
+                    VALUES ('manual', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, '{{}}', '[]', '[]', %s, NOW(), NOW())
                     RETURNING id
                 """, (fecha, hora or None, nombre,
                       body.get("telefono") or None, body.get("email") or None,
@@ -1174,7 +1190,8 @@ async def create_reserva(x_admin_key: str = Header(""), request: Request = None)
                       float(body.get("ingreso_extras") or 0),
                       float(body.get("ingreso_total") or body.get("ingreso_reserva") or 0),
                       float(body.get("costo_operativo_fijo") or 18000),
-                      body.get("status") or "confirmed"))
+                      body.get("status") or "confirmed",
+                      creado_por))
                 new_id = cur.fetchone()[0]
                 conn.commit()
 
