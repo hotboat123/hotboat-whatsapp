@@ -14,6 +14,11 @@ from pydantic import BaseModel
 _avail_cache: dict = {}
 _AVAIL_CACHE_TTL = 30  # seconds
 
+# Horarios siempre reservables aunque no sean "seed_times" del modo de urgencia
+# del día — hoy solo el de amanecer (06:00). Mantiene el juego de escasez de los
+# modos de urgencia intacto para el resto de los horarios.
+ALWAYS_BOOKABLE_TIMES = {"06:00"}
+
 # Last 50 /api/transbank/return hits (approved/rejected/cancelled/error) — lets
 # the admin "Test Pagos" panel show whether a Webpay round-trip actually came
 # back, without needing DB access. In-memory only, resets on deploy.
@@ -460,6 +465,12 @@ async def get_availability(days: int = Query(150, ge=1, le=150)):
                 if day_override and cfg.get("seed_times"):
                     seed_set = set(cfg["seed_times"])
                     ghost_times_set = set(cfg.get("ghost_times") or [])
+                    # El horario de amanecer (06:00) es una oferta aparte, fuera
+                    # del juego de escasez de los modos de urgencia: siempre debe
+                    # quedar verde/reservable cuando esté realmente libre, sin
+                    # que su sola presencia en operating_hours active o relaje la
+                    # restricción de horarios semilla para el resto del día.
+                    bookable_seed_set = seed_set | ALWAYS_BOOKABLE_TIMES
 
                     # This profile defines the day's displayed schedule
                     # directly: only its seeds (bookable), explicit ghost
@@ -474,7 +485,7 @@ async def get_availability(days: int = Query(150, ge=1, le=150)):
                     # safety-net below.
                     if seed_set & avail_set:
                         restricted = sorted(
-                            (seed_set | ghost_times_set | booked_set | booked_expansion) & avail_set,
+                            (bookable_seed_set | ghost_times_set | booked_set | booked_expansion) & avail_set,
                             key=_slot_to_min,
                         )
                         grouped[dk] = restricted
@@ -489,14 +500,14 @@ async def get_availability(days: int = Query(150, ge=1, le=150)):
                         # whose seeds don't match this day's actual schedule —
                         # this branch itself intentionally greys "everything
                         # that isn't a seed", that's the point of seed_times.
-                        grey = {t for t in times if t not in seed_set}
+                        grey = {t for t in times if t not in bookable_seed_set}
                         grey |= (computed_fakes & avail_set)  # seed±gap + ghost_times
                         fake_booked_by_day[dk] = sorted(grey, key=_slot_to_min)
                     else:
                         # With a booking at X → green = (available non-booked seeds)
                         # + (X±gap slots that are available). Everything else is grey.
                         green_from_seeds = {
-                            t for t in times if t in seed_set and t not in booked_set
+                            t for t in times if t in bookable_seed_set and t not in booked_set
                         }
                         green_from_expansion = booked_expansion & avail_set
                         green_set = green_from_seeds | green_from_expansion
