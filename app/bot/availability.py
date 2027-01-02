@@ -23,6 +23,13 @@ CHILE_TZ = ZoneInfo("America/Santiago")
 # que se activaron los 2 botes).
 TWO_BOAT_DURATION_HOURS = 3.0
 
+# Horarios de madrugada (antes de esta hora, ej. el de amanecer y 07:00-10:00)
+# piden más anticipación que el mínimo normal (get_min_advance_hours, hoy 4h) —
+# así no aparece una reserva recién hecha para esa misma mañana mientras el
+# dueño ya se fue a dormir.
+EARLY_MORNING_HOUR_CUTOFF = 11
+EARLY_MORNING_MIN_ADVANCE_HOURS = 10.0
+
 # Spanish month names
 SPANISH_MONTHS = {
     'enero': 1, 'febrero': 2, 'marzo': 3, 'abril': 4,
@@ -314,10 +321,15 @@ class AvailabilityChecker:
             if db_operating_hours is None:
                 db_operating_hours = list(self.config.operating_hours)
 
-            # Same cutoff for every slot in this call — computed once rather than
+            # Same "now" for every slot in this call — computed once rather than
             # re-evaluating datetime.now() per slot, so slots don't flip in/out
             # mid-loop as the wall clock ticks over a slot's exact minute.
-            min_advance_cutoff = datetime.now(CHILE_TZ) + timedelta(hours=min_advance_hours)
+            _now = datetime.now(CHILE_TZ)
+            min_advance_cutoff = _now + timedelta(hours=min_advance_hours)
+            # Horarios de madrugada (antes de las 11:00, incluido el de amanecer)
+            # piden más anticipación que lo normal — evita que aparezca una
+            # reserva recién hecha para esa misma mañana mientras el dueño duerme.
+            early_morning_cutoff = _now + timedelta(hours=EARLY_MORNING_MIN_ADVANCE_HOURS)
 
             # Group raw available slots by date
             by_date: dict = {}
@@ -345,8 +357,11 @@ class AvailabilityChecker:
                     # Skip past slots and slots inside the configured
                     # minimum-advance window (admin-editable, see
                     # operator_settings.get_min_advance_hours) — applies to
-                    # every booking channel (web and WhatsApp alike).
-                    if slot_datetime < min_advance_cutoff:
+                    # every booking channel (web and WhatsApp alike). Horarios
+                    # de madrugada (antes de EARLY_MORNING_HOUR_CUTOFF) usan su
+                    # propio umbral, más largo.
+                    cutoff = early_morning_cutoff if slot_datetime.hour < EARLY_MORNING_HOUR_CUTOFF else min_advance_cutoff
+                    if slot_datetime < cutoff:
                         continue
                     
                     # Calculate slot range with buffer (duración del día del slot)
