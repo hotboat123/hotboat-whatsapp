@@ -244,12 +244,19 @@ class AvailabilityChecker:
                         dt = datetime.fromisoformat(dt.replace('Z', '+00:00'))
 
                     # Calculate appointment range with buffer (duración del día de la reserva)
-                    appointment_start = dt
                     # Una reserva de 2 botes deja ambos botes ocupados a la vez, así
-                    # que necesita el tiempo de vuelta/limpieza completo de 3h sin
-                    # importar la duración normal del día (hoy 2h con 1 bote).
-                    appointment_duration = TWO_BOAT_DURATION_HOURS if slot.get('is_2_boats') else _dur_for(dt.date())
-                    appointment_end = appointment_start + timedelta(hours=appointment_duration)
+                    # que necesita el tiempo de vuelta/limpieza completo de 3h en vez
+                    # de la duración normal del día (hoy 2h con 1 bote) — y ese tiempo
+                    # extra (3h - normal) hay que dejarlo libre tanto ANTES como
+                    # DESPUÉS de la hora de inicio, no solo después.
+                    normal_duration = _dur_for(dt.date())
+                    if slot.get('is_2_boats'):
+                        extra = max(TWO_BOAT_DURATION_HOURS - normal_duration, 0.0)
+                        appointment_start = dt - timedelta(hours=extra)
+                        appointment_end = dt + timedelta(hours=TWO_BOAT_DURATION_HOURS)
+                    else:
+                        appointment_start = dt
+                        appointment_end = dt + timedelta(hours=normal_duration)
 
                     # Apply buffer
                     appointment_start_with_buffer = appointment_start - timedelta(hours=self.config.buffer_hours)
