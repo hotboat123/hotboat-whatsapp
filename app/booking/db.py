@@ -4,9 +4,9 @@ Single source of truth is ``all_appointments`` (source ``hotboat_web`` +
 ``source_id`` = HB ref). The legacy ``hotboat_appointments`` table has been
 dropped.
 """
-import logging, json, random, string
+import logging, json, random, re, string
 from datetime import datetime, date as date_type, time as time_type
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set, Tuple
 from zoneinfo import ZoneInfo
 from app.db.connection import get_connection
 
@@ -31,6 +31,40 @@ def price_breakdown(adults: int, children: int, price_pp: int) -> dict:
         "child_discount": child_discount,
         "subtotal": sub_before - child_discount,
     }
+
+
+def get_confirmed_repeat_contacts() -> Tuple[Set[str], Set[str]]:
+    """Phones (digits-only) and emails (lowercased) that show up on 2+
+    *confirmed* all_appointments rows — a simple proxy for "this customer has
+    booked with us before", used to flag repeat customers (gold instead of
+    green in the admin panel, a note in the daily digest email). Counts every
+    confirmed row regardless of date, so a second confirmed booking (past or
+    future) already counts as a repeat, not just a completed past visit."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("""
+                SELECT regexp_replace(COALESCE(telefono,''), '[^0-9]', '', 'g') AS tel,
+                       lower(COALESCE(email,'')) AS eml
+                FROM all_appointments
+                WHERE status = 'confirmed'
+            """)
+            tel_counts: Dict[str, int] = {}
+            eml_counts: Dict[str, int] = {}
+            for tel, eml in cur.fetchall():
+                if tel:
+                    tel_counts[tel] = tel_counts.get(tel, 0) + 1
+                if eml:
+                    eml_counts[eml] = eml_counts.get(eml, 0) + 1
+    repeat_phones = {t for t, c in tel_counts.items() if c >= 2}
+    repeat_emails = {e for e, c in eml_counts.items() if c >= 2}
+    return repeat_phones, repeat_emails
+
+
+def is_repeat_customer(telefono: Optional[str], email: Optional[str],
+                        repeat_phones: Set[str], repeat_emails: Set[str]) -> bool:
+    tel = re.sub(r"[^0-9]", "", telefono or "")
+    eml = (email or "").strip().lower()
+    return (bool(tel) and tel in repeat_phones) or (bool(eml) and eml in repeat_emails)
 
 
 def _parse_booking_date(val: Any) -> date_type:

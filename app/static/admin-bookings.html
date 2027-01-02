@@ -6970,7 +6970,7 @@ function renderCal(){
     const isToday = dt.getTime()===today.getTime();
     const rsvs=byDate[dateStr]||[];
     const pills = rsvs.slice().sort((a,b)=>(a.hora||'').localeCompare(b.hora||'')).slice(0,3).map(r=>{
-      const col = statusColor(r.status);
+      const col = statusColor(r.status, r.es_cliente_recurrente);
       const firstName = (r.nombre_cliente||'Sin nombre').trim().split(/\s+/)[0];
       const hora = r.hora ? r.hora.substring(0,5) : '';
       const personas = r.num_personas ? `👥${r.num_personas}` : '';
@@ -7004,7 +7004,7 @@ function showDayReservas(dateStr){
       <td>${r.nombre_cliente||'-'}</td>
       <td>${r.num_personas||'-'}</td>
       <td>${fmtMoney(r.ingreso_total)}</td>
-      <td>${badge(r.status)}</td>
+      <td>${badge(r.status, r.es_cliente_recurrente)}</td>
     </tr>`).join('');
   document.getElementById('modal-title').textContent = `Reservas ${dateStr}`;
   document.getElementById('modal-body').innerHTML=`
@@ -7045,7 +7045,7 @@ async function loadLista(){
           ${fmtMoney(r.ingreso_total)}
           ${pagoBadge(r.pagos,r.ingreso_total)}
         </td>
-        <td>${badge(r.status)}</td>
+        <td>${badge(r.status, r.es_cliente_recurrente)}</td>
         <td>
           <span class="chip">${r.source||'-'}</span>
           ${r.has_flex?`<span class="chip" style="background:#1e3a5f44;color:#60a5fa;border:1px solid #1e4a7f">🔒 Flex</span>`:''}
@@ -7174,7 +7174,7 @@ async function openClientModal(tel){
       <div class="rsv-card-hdr">
         <span class="rdate">📅 ${r.fecha||'-'}</span>
         <span class="rtime">⏰ ${hora}</span>
-        ${badge(r.status)}
+        ${badge(r.status, r.es_cliente_recurrente)}
         <span style="margin-left:auto;font-weight:700;color:var(--gold)">${fmtMoney(r.ingreso_total)}</span>
       </div>
       <div class="rsv-card-body">
@@ -7451,7 +7451,7 @@ async function openModal(id){
     document.getElementById('modal-title').textContent=`${r.nombre_cliente||'Reserva'} · ${r.fecha}`;
     document.getElementById('modal-body').innerHTML=`
       <div style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;margin-bottom:1rem">
-        ${badge(r.status)}
+        ${badge(r.status, r.es_cliente_recurrente)}
         <span class="chip" style="background:${sourceColor(r.source)}22;color:${sourceColor(r.source)}">${sourceLabel(r.source)}</span>
         ${r.flujo ? `<span class="chip" style="background:${flujoColor(r.flujo)}22;color:${flujoColor(r.flujo)}">${flujoLabel(r.flujo)}</span>` : ''}
         ${r.platform ? `<span class="chip" style="background:${platformColor(r.platform)}22;color:${platformColor(r.platform)}" title="${r.ad_name?'Anuncio: '+r.ad_name:'Origen detectado por UTM/CTWA'}">${platformLabel(r.platform)}${r.ad_name?' · '+r.ad_name:''}</span>` : ''}
@@ -8963,18 +8963,19 @@ function pagoBadge(pagos,total){
   const col = pct>=100?'var(--green)':pct>=50?'var(--orange)':'var(--red)';
   return `<span style="font-size:.7rem;color:${col};margin-left:.4rem">● ${pct}%</span>`;
 }
-function statusColor(s){
+function statusColor(s, isRepeat){
   if(!s) return '#7070a0';
   s=s.toLowerCase();
-  if(s.includes('confirm')||s.includes('aprobado')) return '#2ecc71';
+  if(s.includes('confirm')||s.includes('aprobado')) return isRepeat ? '#f5c842' : '#2ecc71';
   if(s.includes('cancel')||s.includes('rechaz')) return '#e74c3c';
   if(s.includes('paid')) return '#9b59b6';
   if(s.includes('solicitud')) return '#4a9eff';
   return '#f39c12';
 }
-function badge(s){
-  const col=statusColor(s);
-  return `<span class="badge" style="background:${col}22;color:${col}">${s||'sin estado'}</span>`;
+function badge(s, isRepeat){
+  const col=statusColor(s, isRepeat);
+  const title = isRepeat ? ' title="Cliente recurrente (ya tiene otra reserva confirmada)"' : '';
+  return `<span class="badge"${title} style="background:${col}22;color:${col}">${isRepeat?'🔁 ':''}${s||'sin estado'}</span>`;
 }
 // ── Settings & Vacation ───────────────────────────────────────────────────────
 let vacYear = new Date().getFullYear(), vacMonth = new Date().getMonth();

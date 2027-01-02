@@ -106,17 +106,19 @@ def _pagos_summary(pagos) -> str:
 def _build_today_bookings_section(today: date) -> Optional[str]:
     from app.db.connection import get_connection
     from app.booking.booking_email import _extras_summary_html
+    from app.booking.db import get_confirmed_repeat_contacts, is_repeat_customer
     try:
         with get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute("""
                     SELECT nombre_cliente, hora, num_personas, ingreso_total, telefono,
-                           extras_json, observaciones, COALESCE(pagos, '[]'::jsonb) AS pagos
+                           extras_json, observaciones, COALESCE(pagos, '[]'::jsonb) AS pagos, email
                     FROM all_appointments
                     WHERE fecha = %s AND status = 'confirmed'
                     ORDER BY hora ASC NULLS LAST
                 """, (today.isoformat(),))
                 rows = cur.fetchall()
+        repeat_phones, repeat_emails = get_confirmed_repeat_contacts()
         n = len(rows)
         total_pax = sum(int(r[2] or 0) for r in rows)
         total_rev = sum(float(r[3] or 0) for r in rows)
@@ -125,20 +127,29 @@ def _build_today_bookings_section(today: date) -> Optional[str]:
             body = summary + '<p style="color:#94a3b8;font-size:13px;margin:0">😴 No hay reservas para hoy.</p>'
         else:
             table_rows = [
-                [_fmt_hora(r[1]), r[0] or "-", r[2] or "-", _fmt_clp(r[3]), r[4] or "-",
+                [_fmt_hora(r[1]),
+                 ("🔁 " if is_repeat_customer(r[4], r[8], repeat_phones, repeat_emails) else "") + (r[0] or "-"),
+                 r[2] or "-", _fmt_clp(r[3]), r[4] or "-",
                  _extras_summary_html(r[5]) or "-"]
                 for r in rows
             ]
             body = summary + _simple_table(["Hora", "Cliente", "Pax", "Total", "Teléfono", "Detalle"], table_rows)
+            if any(is_repeat_customer(r[4], r[8], repeat_phones, repeat_emails) for r in rows):
+                body += '<p style="margin:6px 0 0;color:#fbbf24;font-size:11px">🔁 = cliente recurrente (tiene otra reserva confirmada)</p>'
 
             detail_items = ""
             for r in rows:
-                nombre, hora, extras_json, obs, pagos = r[0], r[1], r[5], r[6], r[7]
+                nombre, hora, extras_json, obs, pagos, email = r[0], r[1], r[5], r[6], r[7], r[8]
                 extras_html = _extras_summary_html(extras_json)
                 obs_html = f'<div style="margin-top:2px;color:#fbbf24">📝 {obs}</div>' if obs else ""
+                repeat_html = (
+                    '<div style="margin-top:2px;color:#f5c842;font-size:12px;font-weight:700">🔁 Cliente recurrente</div>'
+                    if is_repeat_customer(r[4], email, repeat_phones, repeat_emails) else ""
+                )
                 detail_items += f"""
                 <div style="padding:10px 0;border-bottom:1px solid #1e2d45">
                   <div style="color:#f1f5f9;font-size:13px;font-weight:700">{_fmt_hora(hora)} · {nombre or "-"}</div>
+                  {repeat_html}
                   <div style="margin-top:3px;color:#94a3b8;font-size:12px">💳 {_pagos_summary(pagos)}</div>
                   {f'<div style="margin-top:3px">{extras_html}</div>' if extras_html else ""}
                   {obs_html}

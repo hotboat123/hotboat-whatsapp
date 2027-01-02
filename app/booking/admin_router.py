@@ -440,6 +440,13 @@ async def list_reservas(
                     if isinstance(r.get("pagos"), list):
                         r["pagos"] = _normalize_pagos_for_db(r["pagos"])
                     rows.append(r)
+
+                from app.booking.db import get_confirmed_repeat_contacts, is_repeat_customer
+                repeat_phones, repeat_emails = get_confirmed_repeat_contacts()
+                for r in rows:
+                    r["es_cliente_recurrente"] = is_repeat_customer(
+                        r.get("telefono"), r.get("email"), repeat_phones, repeat_emails
+                    )
         return {"reservas": rows, "total": len(rows)}
     except Exception as e:
         logger.error(f"Error listing reservas: {e}")
@@ -788,6 +795,12 @@ async def get_reserva(rid: int, x_admin_key: str = Header("")):
                         r["booking_ref"] = f"AA-{r['id']}"
                 if isinstance(r.get("pagos"), list):
                     r["pagos"] = _normalize_pagos_for_db(r["pagos"])
+
+                from app.booking.db import get_confirmed_repeat_contacts, is_repeat_customer
+                repeat_phones, repeat_emails = get_confirmed_repeat_contacts()
+                r["es_cliente_recurrente"] = is_repeat_customer(
+                    r.get("telefono"), r.get("email"), repeat_phones, repeat_emails
+                )
                 return r
     except HTTPException:
         raise
