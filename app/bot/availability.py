@@ -18,6 +18,11 @@ logger = logging.getLogger(__name__)
 # Timezone for Chile (same as app.db.queries — use ZoneInfo for booked-slot overlap)
 CHILE_TZ = ZoneInfo("America/Santiago")
 
+# Reserva que ocupa los 2 HotBoats a la vez: bloquea el tiempo de vuelta/limpieza
+# completo de ambos botes, independiente de la duración normal del día (2h desde
+# que se activaron los 2 botes).
+TWO_BOAT_DURATION_HOURS = 3.0
+
 # Spanish month names
 SPANISH_MONTHS = {
     'enero': 1, 'febrero': 2, 'marzo': 3, 'abril': 4,
@@ -240,7 +245,10 @@ class AvailabilityChecker:
 
                     # Calculate appointment range with buffer (duración del día de la reserva)
                     appointment_start = dt
-                    appointment_duration = _dur_for(dt.date())
+                    # Una reserva de 2 botes deja ambos botes ocupados a la vez, así
+                    # que necesita el tiempo de vuelta/limpieza completo de 3h sin
+                    # importar la duración normal del día (hoy 2h con 1 bote).
+                    appointment_duration = TWO_BOAT_DURATION_HOURS if slot.get('is_2_boats') else _dur_for(dt.date())
                     appointment_end = appointment_start + timedelta(hours=appointment_duration)
 
                     # Apply buffer

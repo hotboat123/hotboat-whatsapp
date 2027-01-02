@@ -198,7 +198,7 @@ async def get_booked_slots(
 
                 cur.execute(
                     f"""
-                    SELECT id, fecha, hora, servicio, nombre_cliente, status, source
+                    SELECT id, fecha, hora, servicio, nombre_cliente, status, source, num_adultos_2
                     FROM all_appointments
                     WHERE fecha >= %s::date
                       AND fecha <= %s::date
@@ -211,7 +211,7 @@ async def get_booked_slots(
 
                 booked_slots = []
                 for row in cur.fetchall():
-                    _id, b_date, b_time, servicio, b_name, b_status, _src = row
+                    _id, b_date, b_time, servicio, b_name, b_status, _src, _num_adultos_2 = row
                     try:
                         if hasattr(b_time, "hour"):
                             h, m = b_time.hour, b_time.minute
@@ -227,6 +227,7 @@ async def get_booked_slots(
                                 "service_name": servicio or "HotBoat",
                                 "customer_name": b_name,
                                 "status": b_status,
+                                "is_2_boats": bool(_num_adultos_2 and _num_adultos_2 > 0),
                             }
                         )
                     except Exception:
