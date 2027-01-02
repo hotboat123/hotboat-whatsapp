@@ -7630,6 +7630,12 @@ async function openModal(id){
           <input type="number" min="0" id="e-num_ninos" value="${r.num_ninos||''}" oninput="applyDpMultiplierToPrice()"></div>
       </div>
       <div class="form-row">
+        <div class="form-group"><label>Nº Adultos (Bote 2)</label>
+          <input type="number" min="0" id="e-num_adultos_2" value="${r.num_adultos_2||''}" oninput="applyDpMultiplierToPrice()"></div>
+        <div class="form-group"><label>Nº Niños (Bote 2)</label>
+          <input type="number" min="0" id="e-num_ninos_2" value="${r.num_ninos_2||''}" oninput="applyDpMultiplierToPrice()"></div>
+      </div>
+      <div class="form-row">
         <div class="form-group"><label>Nombres adultos</label>
           <input id="e-nombre_adultos" placeholder="Ej: Juan, María..." value="${r.nombre_adultos||''}"></div>
         <div class="form-group"><label>Nombres niños</label>
@@ -8626,6 +8632,8 @@ async function saveModal(id){
     num_personas: g('e-num_personas') ? +g('e-num_personas') : null,
     num_adultos: g('e-num_adultos') ? +g('e-num_adultos') : null,
     num_ninos:   g('e-num_ninos')   ? +g('e-num_ninos')   : null,
+    num_adultos_2: g('e-num_adultos_2') ? +g('e-num_adultos_2') : null,
+    num_ninos_2:   g('e-num_ninos_2')   ? +g('e-num_ninos_2')   : null,
     dp_multiplier: g('e-dp_multiplier') ? +g('e-dp_multiplier') : null,
     nombre_adultos: g('e-nombre_adultos')||null,
     nombre_ninos:   g('e-nombre_ninos')||null,
@@ -11264,10 +11272,19 @@ function applyDpMultiplierToPrice(){
   const adultosEl = document.getElementById('e-num_adultos');
   const ninosEl = document.getElementById('e-num_ninos');
   const personasEl = document.getElementById('e-num_personas');
+  const adultos2El = document.getElementById('e-num_adultos_2');
+  const ninos2El = document.getElementById('e-num_ninos_2');
   const adultos = (adultosEl && adultosEl.value !== '') ? +adultosEl.value : null;
   const ninos = +ninosEl?.value || 0;
+  // Bote 2 — reserva de grupo grande que usa los 2 HotBoats a la vez, sumada
+  // a la misma fila/recibo (ver plan "Reservar 2 botes"). adultos2 > 0 es lo
+  // que activa el 2do tramo; 0/vacío = reserva de 1 bote, sin cambios.
+  const adultos2 = +adultos2El?.value || 0;
+  const ninos2 = +ninos2El?.value || 0;
+  const hasBoat2 = adultos2 > 0;
+  const n2 = hasBoat2 ? (adultos2 + ninos2) : 0;
   const n = (adultos != null) ? (adultos + ninos) : (+personasEl?.value || 0);
-  if(adultos != null && personasEl) personasEl.value = n;
+  if(adultos != null && personasEl) personasEl.value = n + n2;
   const hint = document.getElementById('e-precio-hint');
   if(!n) return;
   const pricePerPerson = getPriceForPersons(n);
@@ -11280,14 +11297,38 @@ function applyDpMultiplierToPrice(){
   const finalPP = (mult === 1) ? pricePerPerson : Math.round(pricePerPerson * mult / 1000) * 1000;
   const subBefore = finalPP * n;
   const childDiscount = Math.min(ninos * CHILD_DISCOUNT_PER_CHILD, subBefore);
-  const total = subBefore - childDiscount;
+  const total1 = subBefore - childDiscount;
+
+  let total2 = 0, finalPP2 = 0, childDiscount2 = 0, pricePerPerson2 = 0, boat2Priced = true;
+  if(hasBoat2){
+    pricePerPerson2 = getPriceForPersons(n2);
+    if(!pricePerPerson2){
+      boat2Priced = false;
+    } else {
+      finalPP2 = (mult === 1) ? pricePerPerson2 : Math.round(pricePerPerson2 * mult / 1000) * 1000;
+      const subBefore2 = finalPP2 * n2;
+      childDiscount2 = Math.min(ninos2 * CHILD_DISCOUNT_PER_CHILD, subBefore2);
+      total2 = subBefore2 - childDiscount2;
+    }
+  }
+  const total = total1 + total2;
   const inp = document.getElementById('e-ingreso_reserva');
   if(inp) inp.value = total;
   if(hint){
     let txt = (mult !== 1)
-      ? `→ $${pricePerPerson.toLocaleString('es-CL')}/p × ${mult} = $${finalPP.toLocaleString('es-CL')}/p × ${n}p`
-      : `→ $${finalPP.toLocaleString('es-CL')}/p × ${n}p`;
+      ? `${hasBoat2?'Bote 1: ':'→ '}$${pricePerPerson.toLocaleString('es-CL')}/p × ${mult} = $${finalPP.toLocaleString('es-CL')}/p × ${n}p`
+      : `${hasBoat2?'Bote 1: ':'→ '}$${finalPP.toLocaleString('es-CL')}/p × ${n}p`;
     if(childDiscount > 0) txt += ` − $${childDiscount.toLocaleString('es-CL')} (${ninos} niño${ninos===1?'':'s'})`;
+    if(hasBoat2){
+      if(!boat2Priced){
+        txt += `  +  Bote 2: sin precio configurado para ${n2}p`;
+      } else {
+        txt += (mult !== 1)
+          ? `  +  Bote 2: $${pricePerPerson2.toLocaleString('es-CL')}/p × ${mult} = $${finalPP2.toLocaleString('es-CL')}/p × ${n2}p`
+          : `  +  Bote 2: $${finalPP2.toLocaleString('es-CL')}/p × ${n2}p`;
+        if(childDiscount2 > 0) txt += ` − $${childDiscount2.toLocaleString('es-CL')} (${ninos2} niño${ninos2===1?'':'s'})`;
+      }
+    }
     txt += ` = ${fmtMoney(total)}`;
     hint.textContent = txt;
   }

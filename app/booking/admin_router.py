@@ -841,6 +841,8 @@ class UpdateReservaRequest(BaseModel):
     propina_trabajadores: Optional[str] = None
     video_estado: Optional[str] = None
     transportista: Optional[str] = None
+    num_adultos_2: Optional[int] = None
+    num_ninos_2: Optional[int] = None
 
 
 def _ensure_propina_columns():
@@ -889,6 +891,25 @@ def _ensure_transportista_column():
             conn.commit()
 
 
+def _ensure_second_boat_columns():
+    """num_adultos_2/num_ninos_2: a group booking that uses BOTH HotBoats at
+    once still lives in a single all_appointments row (one booking_ref, one
+    receipt) — these hold the 2nd boat's headcount so the edit modal can
+    price it as its own price_breakdown() tier and sum it into the same
+    ingreso_reserva/num_personas as the 1st boat. NULL (the default) means
+    "1 boat, unchanged" — existing rows and the public booking page are
+    unaffected."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS num_adultos_2 INTEGER"
+            )
+            cur.execute(
+                "ALTER TABLE all_appointments ADD COLUMN IF NOT EXISTS num_ninos_2 INTEGER"
+            )
+            conn.commit()
+
+
 @admin_router.put("/api/admin/reservas/{rid}")
 async def update_reserva(rid: int, body: UpdateReservaRequest, x_admin_key: str = Header("")):
     _check_auth(x_admin_key)
@@ -933,6 +954,8 @@ async def update_reserva(rid: int, body: UpdateReservaRequest, x_admin_key: str 
     if 'transportista' in body.model_fields_set:
         _ensure_transportista_column()
         updates['transportista'] = body.transportista or ''
+    if 'num_adultos_2' in body.model_fields_set or 'num_ninos_2' in body.model_fields_set:
+        _ensure_second_boat_columns()
     if not updates:
         raise HTTPException(status_code=400, detail="Nothing to update")
     try:
